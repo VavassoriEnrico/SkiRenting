@@ -173,7 +173,7 @@ dalla verifica già conclusa al punto 23.
 1. Rivedere definitivamente la grafica del nuovo noleggio.
 2. Definire preparazione e consegna effettiva del materiale e passaggi di stato.
 3. Realizzare l'eventuale scheda/elenco di preparazione noleggi.
-4. Preparare scheda noleggio stampabile/PDF con cliente, date, materiale, codici e importi.
+4. **IMPLEMENTATO — Scheda noleggio PDF con cliente, date, materiale, codici, pack, importi e pagamenti aggiornati.** Intestazione e condizioni da concordare al punto 5.
 5. Concordare intestazione, condizioni e spazio firma del documento.
 6. **IMPLEMENTATO (migrazione 035) — Cellulare obbligatorio nel nuovo noleggio.** Un cliente storico senza numero deve essere integrato quando torna e viene selezionato per un nuovo noleggio. Nessuna modifica massiva ai clienti che non tornano. Applicare a giornalieri e stagionali.
 7. **IMPLEMENTATO (migrazione 036) — Mantenere la foto documento.** Implementare caricamento e consultazione nel nuovo noleggio e nella scheda cliente; foto facoltativa in Storage privato.
@@ -198,7 +198,7 @@ dalla verifica già conclusa al punto 23.
 26. **IMPLEMENTATO — Quantità e vendita registrate atomicamente, con verifica disponibilità e ritentativi senza duplicati.**
 27. **IMPLEMENTATO — Storico vendite collegato ai dati reali.**
 28. **IMPLEMENTATO — Ricerca, filtri e popup vendite collegati ai record effettivi.**
-29. PDF della singola vendita con dati reali.
+29. **IMPLEMENTATO — PDF della singola vendita con dati reali, stesso logo e intestazione del noleggio.**
 30. Riepilogo PDF di tutte le vendite.
 31. Concordare dati e diciture del documento da consegnare al cliente.
 32. Confermare l'eventuale ricevuta via email.
@@ -270,3 +270,57 @@ collegamenti. La riattivazione vendita mantiene quantità e sede archiviate.
 Richiede l’esecuzione di 038_retired_inventory_actions.sql in Supabase; non ancora
 confermata dall’utente. Verifiche locali: 290 test frontend, 571 backend superati,
 1 test backend saltato per assenza del file privato di importazione.
+
+
+Modello scheda noleggio — 2 dicembre 2026: bozza in Gestione → Modello scheda
+noleggio (/management/modello-noleggio), con dati dimostrativi e PDF A4 di una pagina.
+Intestazione, indirizzo, contatti e condizioni sono modificabili nell’anteprima;
+le modifiche della pagina sono temporanee. Dati di prova e impostazioni iniziali
+sono separati in frontend/src/pages/documents/rental-document-demo.ts; il generatore
+è rental-document-pdf.ts. Copia di esempio: docs/modelli/scheda-noleggio-demo.pdf.
+Comprende due pack, materiale incluso, prezzi giornalieri e totali, sconto albergo,
+acconto, saldo, note e spazi firma. Nessuna prenotazione creata o modificata.
+Punti 4 e 5: bozza disponibile, da concordare col proprietario e poi collegare
+ai noleggi reali. Consegna preferita digitale (email o WhatsApp); stampa facoltativa.
+Invio effettivo non ancora implementato: servizio e mittente da configurare.
+Verifiche: 295 test frontend e build superati; PDF visionato e controllato.
+
+
+Scheda PDF collegata ai noleggi reali — 2 dicembre 2026: pulsante Scarica scheda
+noleggio dopo la conferma e nel dettaglio condiviso da attuali, storico e scheda
+cliente. Disponibile per giornalieri e stagionali; questi ultimi mostrano importi
+totali senza prezzi al giorno. Usa snapshot di materiale e formule pack, date,
+albergo, promozione/sconto, note e importi restituiti dal dettaglio backend.
+Rilegge il dettaglio a ogni download per includere saldi successivi e conserva
+l’arrotondamento del totale calcolato dal backend. I record importati mantengono
+gli importi storici e l’indicazione delle informazioni di pagamento mancanti.
+Nessuna nuova tabella o migrazione necessaria. Modello in Gestione ancora
+consultabile con dati dimostrativi; intestazione e condizioni iniziali da definire
+col proprietario. Invio email/WhatsApp non ancora configurato.
+Verifiche: 307 test frontend superati, build riuscita e PDF giornaliero/stagionale
+visionati con dati sintetici. Le prove nell’app con noleggi reali restano da fare.
+
+
+Logo Powder Ski Rent — 2 dicembre 2026: immagine originale fornita dall’utente
+inserita nel modello e nei PDF reali, con proporzioni e sfondo grigio conservati.
+Asset frontend/src/assets/powder-ski-rent.webp, condiviso tramite
+rental-document-logo.ts. Nome iniziale del noleggio impostato a Powder Ski Rent;
+indirizzo, contatti e condizioni restano da definire. Rigenerato il PDF di prova
+con logo, verificato su una pagina A4; 307 test frontend e build superati.
+
+
+Ricevute e uniformità vendite — 2 dicembre 2026: ricevuta singola collegata alla
+conferma, alle azioni dello storico e al popup. Logo, intestazione, colori e
+impaginazione condivisi con la scheda noleggio tramite document-pdf-layout.ts;
+usa gli stessi dati fissi hardcoded già aggiornati dall’utente. Riporta cliente,
+sede, data/ora, articoli con caratteristiche e quantità, prezzi e totale salvati,
+metodo di pagamento e note; non riusa le condizioni specifiche del noleggio.
+Legge il dettaglio vendita aggiornato prima del download, con verifica della sede;
+una vendita annullata è indicata come tale nel PDF. Nessuna nuova migrazione.
+Anteprima in Gestione → Modello ricevuta vendita e PDF di prova in
+ docs/modelli/ricevuta-vendita-demo.pdf. Riepilogo PDF generale (punto 30) ancora da fare.
+Corretta la conferma vendita: ora usa la stessa scheda di conferma del noleggio,
+con riepilogo, ricevuta, nuova vendita e collegamento allo storico, tutti allineati.
+Lo storico apre il popup anche cliccando sulla riga, con la stessa struttura del
+noleggio; i pulsanti di download ed eliminazione non aprono il dettaglio.
+Verifiche: 319 test frontend, 318 test API backend e build superati; PDF visionato.

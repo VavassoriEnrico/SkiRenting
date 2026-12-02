@@ -23,3 +23,8 @@ def confirm_sale(location_id: UUID, data: SaleCreate, user_id: CurrentUserId, cl
 def delete_sale(location_id: UUID, sale_id: UUID, user_id: CurrentUserId, client: SupabaseClient):
     sale_service.delete_sale(client, user_id, location_id, sale_id)
     return Response(status_code=204)
+
+
+@router.get('/{location_id}/sales/{sale_id}', response_model=SaleRead)
+def read_sale(location_id: UUID, sale_id: UUID, user_id: CurrentUserId, client: SupabaseClient):
+    return sale_service.get_sale(client, user_id, location_id, sale_id)

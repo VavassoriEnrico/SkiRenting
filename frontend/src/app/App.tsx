@@ -1,3 +1,4 @@
+import { RentalDocumentTemplatePage } from '../pages/documents/RentalDocumentTemplatePage';
 import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { AppLayout } from '../components/layout/AppLayout';
@@ -30,6 +31,8 @@ export function App() {
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/clienti" element={<CustomersPage />} />
         <Route path="/management" element={<ManagementPage />} />
+        <Route path="/management/modello-vendita" element={<RentalDocumentTemplatePage mode="sale" />} />
+        <Route path="/management/modello-noleggio" element={<RentalDocumentTemplatePage />} />
         <Route path="/magazzino/articoli-dismessi" element={<RetiredItemsPage />} />
         <Route path="/management/articoli-dismessi" element={<RetiredItemsPage />} />
         <Route path="/management/tariffe-stagionali" element={<SeasonalRatesPage/>}/>

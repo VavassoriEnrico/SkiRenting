@@ -1,3 +1,4 @@
+import { RentalDocumentButton } from '../documents/RentalDocumentButton';
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -52,6 +53,6 @@ export function RentalHistoryDialog({ id, locationId, locationName, token, onClo
         <details className="history-metadata"><summary>Informazioni di registrazione</summary><dl className="sale-details-grid"><div><dt>ID prenotazione</dt><dd>{data.id}</dd></div><div><dt>ID cliente</dt><dd>{data.customer_id||'Da associare'}</dd></div><div><dt>Creata il</dt><dd>{historyTime(data.created_at)}</dd></div><div><dt>Ultima modifica</dt><dd>{historyTime(data.updated_at)}</dd></div><div><dt>Operatore creazione</dt><dd>{operatorName(data.created_by)}</dd></div></dl></details>
       </>}
     </div>
-    <div className="sale-dialog-footer">{data && onPay && historyStatus(data) === 'awaiting_payment' && <button className="sales-button sales-button-primary" type="button" onClick={() => onPay(data)}>Registra pagamento</button>}<button className="sales-button" type="button" onClick={onClose}>Chiudi</button></div>
+    <div className="sale-dialog-footer">{data&&<RentalDocumentButton key={data.id} bookingId={data.id} token={token} locationId={locationId} locationName={locationName}/>} {data && onPay && historyStatus(data) === 'awaiting_payment' && <button className="sales-button sales-button-primary" type="button" onClick={() => onPay(data)}>Registra pagamento</button>}<button className="sales-button" type="button" onClick={onClose}>Chiudi</button></div>
   </dialog>;
 }

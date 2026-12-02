@@ -456,12 +456,19 @@ def api(monkeypatch):
             if state.get('sales_error'):
                 return httpx.Response(400, json={'code': state['sales_error'], 'message': 'Schema o vendita non disponibile'})
             if request.method == 'GET':
-                assert request.url.params['deleted_at'] == 'is.null'
+                if 'id' not in request.url.params:
+                    assert request.url.params['deleted_at'] == 'is.null'
+                else:
+                    assert 'deleted_at' not in request.url.params
                 assert 'items:sale_items(' in request.url.params['select']
                 assert 'request_data' not in request.url.params['select']
                 site = request.url.params['location_id'][3:]
                 rows = [row for row in state.get('real_sales', []) if row['location_id'] == site]
-                offset = int(request.url.params['offset'])
+                if 'id' in request.url.params:
+                    rows=[row for row in rows if request.url.params['id']==f"eq.{row['id']}"]
+                else:
+                    rows=[row for row in rows if not row.get('deleted_at')]
+                offset = int(request.url.params.get('offset',0))
                 return httpx.Response(200, json=rows[offset:offset+300])
             state['sales_payload'] = json.loads(request.content)
             if request.url.path.endswith('delete_sale'):
@@ -2617,3 +2624,24 @@ def test_retired_action_errors_explain_required_migration(api,code,status):
     response=client.delete(f'/api/v1/locations/{LOCATION_A}/retired-inventory/sale/{USER_ID}',headers=HEADERS)
     assert response.status_code==status
     if status==503:assert '038_retired_inventory_actions.sql' in response.json()['detail']
+
+
+
+def test_real_sale_detail_uses_location_and_saved_data_including_cancellation(api):
+    client,state=api
+    state['real_sales']=[{**real_sale(),'deleted_at':'2026-12-02T10:00:00Z'}]
+    response=client.get(f'/api/v1/locations/{LOCATION_A}/sales/{USER_ID}',headers=HEADERS)
+    assert response.status_code==200
+    assert response.json()['customer_snapshot']['last_name']=='Rossi'
+    assert response.json()['deleted_at'] is not None
+    assert response.json()['total']=='399.80'
+    assert client.get(f'/api/v1/locations/{LOCATION_B}/sales/{USER_ID}',headers=HEADERS).status_code==404
+
+
+def test_real_sale_detail_requires_authorized_location_and_returns_404_for_missing_sale(api):
+    client,state=api
+    assert client.get(f'/api/v1/locations/{LOCATION_A}/sales/{USER_ID}').status_code==401
+    assert not state['requests']
+    assert client.get(f'/api/v1/locations/{UNASSIGNED_LOCATION}/sales/{USER_ID}',headers=HEADERS).status_code==403
+    assert not any(r.url.path=='/rest/v1/sales' for r in state['requests'])
+    assert client.get(f'/api/v1/locations/{LOCATION_A}/sales/{USER_ID}',headers=HEADERS).status_code==404

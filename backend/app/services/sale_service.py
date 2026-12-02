@@ -50,3 +50,14 @@ def delete_sale(client, user_id, location_id, sale_id):
         sale_repository.delete_sale(client, location_id, sale_id)
     except httpx.HTTPError as error:
         raise sales_error(error) from error
+
+
+def get_sale(client, user_id, location_id, sale_id):
+    get_authorized_location(client, user_id, location_id)
+    try:
+        result = sale_repository.get_sale(client, location_id, sale_id)
+    except httpx.HTTPError as error:
+        raise sales_error(error) from error
+    if result is None:
+        raise HTTPException(404, 'Vendita non trovata in questa sede.')
+    return result

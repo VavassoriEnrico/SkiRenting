@@ -333,6 +333,8 @@ h1 { margin: 0; font-size: 27px; font-weight: 700; letter-spacing: -0.8px; }
 .rental-customer-result > span > span { font-size: 12px; color: #64748b; overflow-wrap: anywhere; }
 .rental-customer-select { flex-shrink: 0; font-size: 11px; }
 .rental-customer-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.rental-success-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.rental-success-actions > .auth-error { flex-basis: 100%; order: 1; margin: 0; }
 .rental-customer-selected { display: flex; align-items: center; gap: 12px; margin-top: 24px; padding: 16px; border: 1px solid #c7d2fe; border-radius: 12px; background: #eef2ff; color: #4338ca; font-size: 13px; }
 .rental-customer-selected p { margin: 6px 0 0; }
 .rental-customer-body > .auth-error { margin-top: 18px; }

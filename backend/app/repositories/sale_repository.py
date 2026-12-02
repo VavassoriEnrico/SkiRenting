@@ -24,3 +24,12 @@ def delete_sale(client, location_id, sale_id):
         'p_location_id': str(location_id), 'p_sale_id': str(sale_id),
     })
     response.raise_for_status()
+
+
+def get_sale(client, location_id, sale_id):
+    response = client.get('/rest/v1/sales', params={
+        'select': SALE_SELECT, 'id': f'eq.{sale_id}', 'location_id': f'eq.{location_id}', 'limit': '1',
+    })
+    response.raise_for_status()
+    rows = response.json()
+    return rows[0] if rows else None

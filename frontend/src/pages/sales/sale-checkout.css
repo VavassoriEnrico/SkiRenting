@@ -1,6 +1,8 @@
 .sale-work-section { border-top: 1px solid #a78bda; padding-top: 20px; margin-top: 24px; }
 .sale-work-section h2 { color: #7c4dba; font-size: 1.1rem; margin-bottom: 18px; }
 .sale-checkout input, .sale-checkout select, .sale-checkout textarea { border: 1px solid #a78bda; border-radius: 8px; padding: 9px 11px; font: inherit; }
+.rental-booking-sheet .sale-checkout .rental-search input[type="search"] { border: 0; border-radius: 0; padding: 0; background: transparent; box-shadow: none; }
+.rental-booking-sheet .sale-checkout .rental-search input[type="search"]:focus-visible { outline: none; }
 .sale-checkout td input[type=number] { width: 90px; }
 .sale-grand-total { display: flex; justify-content: flex-end; gap: 25px; font-size: 1.2rem; margin-top: 20px; }
 .sale-customer-overview { grid-template-columns: 1fr !important; }

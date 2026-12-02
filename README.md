@@ -61,9 +61,29 @@ Lo storico permette ricerca, filtro per tipo e dettaglio di tutti gli articoli.
 Il cestino richiede conferma, annulla la vendita e ripristina le quantità nella
 stessa sede una sola volta. Se la giacenza era archiviata, viene riaperta con i
 soli pezzi della vendita annullata. Le registrazioni restano conservate nel database.
-Ricevute e report PDF delle vendite reali sono da implementare.
+La ricevuta PDF della singola vendita è disponibile dopo la conferma e nello
+storico, con la stessa intestazione e lo stesso logo della scheda noleggio.
+Il riepilogo generale PDF delle vendite resta da implementare.
 
 La pagina **Magazzino → Articoli dismessi** distingue Noleggio e Vendita.
 Eseguire anche [038_retired_inventory_actions.sql](backend/sql/038_retired_inventory_actions.sql)
 per il cestino nei dismessi e la riattivazione delle giacenze vendita.
 Il cestino dei dismessi rimuove la riga dall’elenco conservando lo storico.
+
+In **Gestione → Modello scheda noleggio** è disponibile la bozza PDF con dati di
+prova. I testi sono modificabili per l’anteprima corrente; scaricare il file per
+conservare una prova. Il modello iniziale e i dati dimostrativi sono in
+`frontend/src/pages/documents/rental-document-demo.ts`, il PDF di esempio in
+[scheda-noleggio-demo.pdf](docs/modelli/scheda-noleggio-demo.pdf).
+La scheda è scaricabile con dati reali dopo la conferma e dal dettaglio dei noleggi
+attuali e dello storico, anche stagionali e importati. Il PDF rilegge pagamenti e
+saldo aggiornati e usa importi e materiale salvati, senza consultare il listino
+attuale. L’invio email/WhatsApp resta da collegare. Intestazione e condizioni
+iniziali sono condivise con il modello; le prove dei testi nell’anteprima non
+modificano la configurazione dei documenti reali.
+
+In **Gestione → Modello ricevuta vendita** è disponibile l’anteprima con dati di
+prova: [ricevuta-vendita-demo.pdf](docs/modelli/ricevuta-vendita-demo.pdf).
+Intestazione e logo sono condivisi con il noleggio; non vengono copiate le sue
+condizioni contrattuali. Il download rilegge la vendita dalla sede autorizzata e
+indica l’eventuale annullamento, preservando importi e descrizioni salvati.

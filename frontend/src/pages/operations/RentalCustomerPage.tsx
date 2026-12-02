@@ -1,6 +1,5 @@
-import { Link } from 'react-router-dom';
+import { SaleSuccess } from '../sales/SaleSuccess';
 import { SaleCheckout } from '../sales/SaleCheckout';
-import { saleMoney } from '../sales/sale';
 import type { SavedSale } from '../sales/sale';
 import { CalendarPlus, Check, Plus, Search, UserRound, ShoppingCart } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -194,7 +193,7 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
     }
   }
 
-  if (savedSale) return <div className="dashboard-page"><h1>{savedSale.deleted_at?'Vendita già annullata':'Vendita registrata'}</h1><p>Vendita n. {savedSale.sale_number} · Totale {saleMoney(savedSale.total)}</p><p>Quantità del magazzino aggiornate.</p><button className="sales-button sales-button-primary" type="button" onClick={onNew}>Nuova vendita</button> <Link className="sales-button" to="/vendite">Apri storico vendite</Link></div>;
+  if (savedSale) return <SaleSuccess sale={savedSale} token={token} locationName={locationName||'Sede vendita'} onNew={onNew}/>;
   if (confirmed && selected) return <RentalBookingSuccess booking={confirmed} customer={selected} onNew={onNew} />;
 
   return (
