@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -80,7 +80,9 @@ def confirmation_database():
                              '033_rental_stock_arrivals.sql', '033_rental_stock_arrivals.sql',
                              '034_reactivate_rental_inventory.sql', '034_reactivate_rental_inventory.sql',
                              '035_rental_customer_phone.sql', '035_rental_customer_phone.sql',
-                             '036_customer_documents.sql', '036_customer_documents.sql']:
+                             '036_customer_documents.sql', '036_customer_documents.sql',
+                             '037_sales.sql', '037_sales.sql',
+                             '038_retired_inventory_actions.sql', '038_retired_inventory_actions.sql']:
                     conn.execute((folder / file).read_text(), prepare=False)
                 conn.execute("insert into customers(id,first_name,last_name,phone) values(%s,'Mario','Rossi','+39 333001234')", (USER_A,))
                 group = str(conn.execute("select id from material_groups where name='ALLMOUNTAIN'").fetchone()[0])
@@ -1511,3 +1513,199 @@ def test_historical_code_equality_is_literal_and_case_insensitive_in_postgres(se
     assert conn.execute('select %s ~* %s', (code.upper(), pattern)).fetchone()[0]
     assert not conn.execute('select %s ~* %s', ('prefix' + code, pattern)).fetchone()[0]
     assert not conn.execute('select %s ~* %s', (code + 'suffix', pattern)).fetchone()[0]
+
+
+def confirm_sale(conn, stock, sale_id=None, site=SITE_A, **changes):
+    data = {'customer_id': USER_A, 'items': [{'inventory_id': stock['inventory_id'], 'quantity': 2,
+            'expected_unit_price': '199.90'}], 'expected_total': '399.80', 'payment_method': 'Carta', 'notes': 'Vendita test', **changes}
+    return conn.execute('select skirenting_confirm_sale(%s,%s,%s)',
+                        (site, sale_id or str(uuid4()), Jsonb(data))).fetchone()[0]
+
+
+def delete_sale(conn, sale_id, site=SITE_A):
+    conn.execute('select skirenting_delete_sale(%s,%s)', (site, sale_id))
+
+
+def test_sale_confirmation_records_snapshots_deducts_once_and_survives_catalog_edits(setup):
+    conn, *_ = setup
+    stock = sale_arrival(conn, sale_payload(conn))
+    request_id = str(uuid4())
+    result = confirm_sale(conn, stock, request_id)
+    assert result['total'] == 399.8
+    assert result['customer_snapshot']['last_name'] == 'Rossi'
+    assert result['items'][0]['material_snapshot']['details']['length_cm'] == 170
+    assert result['items'][0]['quantity'] == 2
+    assert result['items'][0]['unit_price'] == 199.9
+    assert 'request_data' not in result
+    assert confirm_sale(conn, stock, request_id) == result
+    assert conn.execute('select quantity from sale_inventory where id=%s', (stock['inventory_id'],)).fetchone()[0] == 2
+    conn.execute('reset role')
+    conn.execute("update material_variants set brand='Nuova marca' where id=%s", (stock['variant_id'],))
+    conn.execute("update customers set email='nuova@example.test' where id=%s", (USER_A,))
+    conn.execute('set local role authenticated')
+    assert confirm_sale(conn, stock, request_id) == result
+    with pytest.raises(psycopg.errors.UniqueViolation), conn.transaction():
+        confirm_sale(conn, stock, request_id, payment_method='Contanti')
+
+
+@pytest.mark.parametrize('changes', [
+    {'expected_total': '1'}, {'expected_total': '-1'}, {'expected_total': 'NaN'},
+    {'payment_method': ' '}, {'items': []}, {'items': None},
+])
+def test_invalid_sale_does_not_change_stock(setup, changes):
+    conn, *_ = setup
+    stock = sale_arrival(conn, sale_payload(conn))
+    with pytest.raises(psycopg.Error), conn.transaction():
+        confirm_sale(conn, stock, **changes)
+    assert conn.execute('select quantity from sale_inventory where id=%s', (stock['inventory_id'],)).fetchone()[0] == 4
+    assert conn.execute('select count(*) from sales').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('quantity,price', [(5,'199.90'),(0,'199.90'),(-1,'199.90'),('1.5','199.90'),(1,'1.00'),(1,None)])
+def test_invalid_sale_line_does_not_change_stock(setup, quantity, price):
+    conn, *_ = setup
+    stock = sale_arrival(conn, sale_payload(conn))
+    with pytest.raises(psycopg.Error), conn.transaction():
+        confirm_sale(conn, stock, items=[{'inventory_id': stock['inventory_id'], 'quantity': quantity, 'expected_unit_price': price}])
+    assert conn.execute('select quantity from sale_inventory where id=%s', (stock['inventory_id'],)).fetchone()[0] == 4
+
+
+def test_sale_rolls_back_all_lines_if_another_line_is_invalid(setup):
+    conn, *_ = setup
+    first = sale_arrival(conn, sale_payload(conn))
+    second = sale_arrival(conn, sale_payload(conn, details={'length_cm': 180}))
+    lines = [{'inventory_id': s['inventory_id'], 'quantity': n, 'expected_unit_price': '199.90'} for s,n in [(first,2),(second,5)]]
+    with pytest.raises(psycopg.errors.RaiseException), conn.transaction():
+        confirm_sale(conn, first, items=lines, expected_total='1399.30')
+    assert conn.execute('select sum(quantity) from sale_inventory').fetchone()[0] == 8
+    assert conn.execute('select count(*) from sale_items').fetchone()[0] == 0
+
+
+def test_sale_missing_price_archived_customer_or_stock_and_duplicates_are_blocked(setup):
+    conn, *_ = setup
+    stock = sale_arrival(conn, sale_payload(conn, price=None))
+    with pytest.raises(psycopg.errors.RaiseException), conn.transaction():
+        confirm_sale(conn, stock)
+    conn.execute('reset role')
+    conn.execute('update sale_inventory set price=199.90 where id=%s', (stock['inventory_id'],))
+    conn.execute('set local role authenticated')
+    line = {'inventory_id': stock['inventory_id'], 'quantity': 1, 'expected_unit_price': '199.90'}
+    with pytest.raises(psycopg.errors.InvalidParameterValue), conn.transaction():
+        confirm_sale(conn, stock, items=[line,line])
+    conn.execute('select skirenting_archive_sale_stock(%s,%s)', (SITE_A,stock['inventory_id']))
+    with pytest.raises(psycopg.errors.NoDataFound), conn.transaction():
+        confirm_sale(conn, stock)
+
+
+def test_sale_delete_restores_stock_once_and_keeps_historical_items(setup):
+    conn, *_ = setup
+    stock = sale_arrival(conn, sale_payload(conn))
+    sale_id = str(uuid4())
+    result = confirm_sale(conn, stock, sale_id)
+    delete_sale(conn, sale_id)
+    delete_sale(conn, sale_id)
+    assert conn.execute('select quantity from sale_inventory where id=%s', (stock['inventory_id'],)).fetchone()[0] == 4
+    assert conn.execute('select deleted_at is not null,deleted_by from sales where id=%s',(sale_id,)).fetchone() == (True,UUID(USER_A))
+    assert conn.execute('select count(*) from sale_items where sale_id=%s',(sale_id,)).fetchone()[0] == 1
+    replay = confirm_sale(conn, stock, sale_id)
+    assert replay['deleted_at'] is not None and replay['items'] == result['items']
+    assert conn.execute('select quantity from sale_inventory where id=%s',(stock['inventory_id'],)).fetchone()[0] == 4
+
+
+def test_sale_delete_reopens_archived_stock_only_with_returned_quantity(setup):
+    conn, *_ = setup
+    stock = sale_arrival(conn, sale_payload(conn))
+    result = confirm_sale(conn, stock)
+    conn.execute('select skirenting_archive_sale_stock(%s,%s)',(SITE_A,stock['inventory_id']))
+    delete_sale(conn,result['id'])
+    assert conn.execute('select quantity,deleted_at from sale_inventory where id=%s',(stock['inventory_id'],)).fetchone() == (2,None)
+
+
+def test_sale_rls_direct_writes_and_cross_site_delete_are_blocked(setup):
+    conn, *_ = setup
+    stock = sale_arrival(conn, sale_payload(conn), site=SITE_B)
+    result = confirm_sale(conn, stock, site=SITE_B)
+    with pytest.raises(psycopg.errors.NoDataFound), conn.transaction():
+        delete_sale(conn,result['id'],site=SITE_A)
+    conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_B,))
+    assert conn.execute('select count(*) from sales').fetchone()[0] == 0
+    assert conn.execute('select count(*) from sale_items').fetchone()[0] == 0
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+        confirm_sale(conn, stock, site=SITE_B)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+        delete_sale(conn,result['id'],site=SITE_B)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+        conn.execute('update sales set total=0')
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+        conn.execute('delete from sale_items')
+
+
+def test_two_sales_cannot_oversell_same_stock(confirmation_database):
+    owner, kwargs, *_ = confirmation_database
+    owner.execute("select set_config('request.jwt.claim.sub',%s,false)",(USER_A,))
+    owner.execute('set role authenticated')
+    stock = sale_arrival(owner, sale_payload(owner, quantity=2, new_variant={
+        'brand':'Concorrenza','model':str(uuid4()),'details':{'length_cm':170}}))
+    owner.execute('reset role')
+    sale_ids=[str(uuid4()),str(uuid4())]; barrier=Barrier(2)
+    def run(index):
+        try:
+            with psycopg.connect(**kwargs) as conn:
+                conn.execute('set local role authenticated')
+                conn.execute("select set_config('request.jwt.claim.sub',%s,true)",([USER_A,USER_B][index],))
+                barrier.wait(timeout=10)
+                return confirm_sale(conn,stock,sale_ids[index])
+        except psycopg.errors.RaiseException:
+            return None
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(run,[0,1]))
+        assert sum(r is not None for r in results)==1
+        assert owner.execute('select quantity from sale_inventory where id=%s',(stock['inventory_id'],)).fetchone()[0]==0
+    finally:
+        owner.execute('delete from sale_items where sale_id=any(%s::uuid[])',(sale_ids,))
+        owner.execute('delete from sales where id=any(%s::uuid[])',(sale_ids,))
+        owner.execute('delete from sale_stock_arrivals where inventory_id=%s',(stock['inventory_id'],))
+        owner.execute('delete from sale_inventory where id=%s',(stock['inventory_id'],))
+
+
+def retired_action(conn,item_id,kind,action,site=SITE_A):
+    conn.execute('select skirenting_retired_inventory_action(%s,%s,%s,%s)',(site,item_id,kind,action))
+
+
+def test_hide_retired_rental_preserves_record_code_and_repeated_action(setup):
+    conn,ids,*_=setup
+    archive_rental_items(conn,[ids[0]])
+    retired_action(conn,ids[0],'rental','hide')
+    first=conn.execute('select dismissed_hidden_at,code from rental_inventory where id=%s',(ids[0],)).fetchone()
+    assert first[0] is not None and first[1]=='+001'
+    retired_action(conn,ids[0],'rental','hide')
+    assert conn.execute('select dismissed_hidden_at,code from rental_inventory where id=%s',(ids[0],)).fetchone()==first
+    with pytest.raises(psycopg.errors.InvalidParameterValue),conn.transaction():
+        retired_action(conn,ids[1],'rental','hide')
+
+
+def test_restore_and_hide_sale_inventory_preserves_quantity_and_is_idempotent(setup):
+    conn,*_=setup
+    stock=sale_arrival(conn,sale_payload(conn))
+    conn.execute('select skirenting_archive_sale_stock(%s,%s)',(SITE_A,stock['inventory_id']))
+    retired_action(conn,stock['inventory_id'],'sale','hide')
+    assert conn.execute('select dismissed_hidden_at is not null from sale_inventory where id=%s',(stock['inventory_id'],)).fetchone()[0]
+    retired_action(conn,stock['inventory_id'],'sale','reactivate')
+    retired_action(conn,stock['inventory_id'],'sale','reactivate')
+    assert conn.execute('select quantity,deleted_at,dismissed_hidden_at from sale_inventory where id=%s',(stock['inventory_id'],)).fetchone()==(4,None,None)
+    conn.execute('select skirenting_archive_sale_stock(%s,%s)',(SITE_A,stock['inventory_id']))
+    assert conn.execute('select dismissed_hidden_at from sale_inventory where id=%s',(stock['inventory_id'],)).fetchone()[0] is None
+    assert conn.execute('select count(*) from sale_stock_arrivals where inventory_id=%s',(stock['inventory_id'],)).fetchone()[0]==1
+
+
+def test_retired_actions_enforce_sites_and_active_state(setup):
+    conn,ids,*_=setup
+    stock=sale_arrival(conn,sale_payload(conn))
+    with pytest.raises(psycopg.errors.InvalidParameterValue),conn.transaction():
+        retired_action(conn,stock['inventory_id'],'sale','hide')
+    with pytest.raises(psycopg.errors.NoDataFound),conn.transaction():
+        retired_action(conn,stock['inventory_id'],'sale','hide',site=SITE_B)
+    conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_B,))
+    with pytest.raises(psycopg.errors.InsufficientPrivilege),conn.transaction():
+        retired_action(conn,ids[0],'rental','hide',site=SITE_B)

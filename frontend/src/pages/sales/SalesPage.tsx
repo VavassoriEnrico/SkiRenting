@@ -1,87 +1,42 @@
-import { Banknote, ChevronDown, Download, Eye, ReceiptText, Search, ShoppingBag, Users, X } from 'lucide-react';
-import { useState } from 'react';
-
+import { DeleteSaleDialog } from './DeleteSaleDialog';
+import './sale-checkout.css';
+import { useEffect, useRef, useState } from 'react';
+import { Banknote, Eye, ReceiptText, Search, ShoppingBag, Users, X, Trash2 } from 'lucide-react';
+import { useAuth } from '../../auth/AuthProvider';
+import { apiGet } from '../../lib/api';
 import { StatCard } from '../../components/ui/StatCard';
-import { categories } from '../inventory/demo-data';
-import type { Category } from '../inventory/demo-data';
-import { sales } from './demo-data';
-import type { Sale } from './demo-data';
-import { SaleDetailsDialog } from './SaleDetailsDialog';
-import { downloadReceipt, downloadSalesSummary } from './sales-downloads';
-import { categoryName, customerName, filterSales, formatPrice, formatSaleDate } from './sales-utils';
+import { materialDetails, saleDate, saleMoney } from './sale';
+import type { SavedSale } from './sale';
 
-export function SalesPage() {
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<Category | 'all'>('all');
-  const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
-  const visibleSales = filterSales(sales, query, category);
-  const totalCents = sales.reduce((total, sale) => total + sale.priceCents, 0);
-
-  function resetFilters() {
-    setQuery('');
-    setCategory('all');
-  }
-
-  return (
-    <div className="dashboard-page sales-page">
-      <div className="dashboard-heading">
-        <div>
-          <div className="page-heading"><span className="heading-icon"><ShoppingBag size={21} aria-hidden="true" /></span><h1>Storico vendite</h1></div>
-          <p className="page-description">Lo storico delle vendite, i clienti e le ricevute.</p>
-        </div>
-      </div>
-
-      <div className="sales-page-actions">
-        <button type="button" className="sales-button" disabled={sales.length === 0} onClick={() => downloadSalesSummary(sales)}><Download size={16} aria-hidden="true" />Scarica riepilogo completo</button>
-      </div>
-
-      <section className="stats-section tone-indigo rentals-summary" aria-label="Riepilogo di tutte le vendite">
-        <div className="stats-grid">
-          <StatCard label="Vendite totali" value={String(sales.length)} detail="Tutto lo storico" icon={ReceiptText} />
-          <StatCard label="Totale vendite" value={formatPrice(totalCents)} detail="Importo complessivo, senza filtri" icon={Banknote} />
-          <StatCard label="Acquirenti" value={String(new Set(sales.map((sale) => sale.customer.id)).size)} detail="Clienti distinti nello storico" icon={Users} />
-        </div>
-      </section>
-
-      <section className="rentals-panel" aria-labelledby="sales-list-title">
-        <div className="rentals-panel-heading"><h2 id="sales-list-title">Storico vendite</h2><span className="rentals-count" role="status">{visibleSales.length} di {sales.length}</span></div>
-        <div className="rentals-filters">
-          <div className="rental-search">
-            <Search size={17} aria-hidden="true" /><label className="sr-only" htmlFor="sales-search">Cerca nome, cognome, email, cellulare o codice</label>
-            <input id="sales-search" type="search" placeholder="Cerca nome, cognome, email o cellulare…" value={query} onChange={(event) => setQuery(event.target.value)} />
-          </div>
-          <div className="period-select rental-status-filter">
-            <label className="sr-only" htmlFor="sales-category">Tipo di materiale venduto</label>
-            <select id="sales-category" value={category} onChange={(event) => setCategory(event.target.value as Category | 'all')}><option value="all">Tutti i materiali</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
-            <ChevronDown size={14} aria-hidden="true" />
-          </div>
-          {(query || category !== 'all') && <button className="reset-filters" type="button" onClick={resetFilters}><X size={14} aria-hidden="true" />Azzera filtri</button>}
-        </div>
-
-        <div className="rentals-table-scroll" role="region" aria-label="Storico vendite, scorrimento orizzontale" tabIndex={0}>
-          <table className="rentals-table sales-table">
-            <caption className="sr-only">Vendite passate, ordinate dalla più recente</caption>
-            <thead><tr><th scope="col">Vendita / oggetto</th><th scope="col">Materiale / marca</th><th scope="col">Acquirente</th><th scope="col">Data</th><th scope="col">Pagamento</th><th scope="col" className="rental-amount">Prezzo</th><th scope="col">Azioni</th></tr></thead>
-            <tbody>
-              {visibleSales.map((sale) => (
-                <tr key={sale.id}>
-                  <th scope="row"><button type="button" className="sale-id-link" onClick={() => setSelectedSale(sale)} aria-label={`Apri dettaglio vendita ${sale.id}`}>{sale.id}</button><span className="rental-secondary">Oggetto {sale.item.id}</span></th>
-                  <td><span className="rental-primary">{sale.item.brand}</span><span className="rental-secondary">{sale.item.name}</span><span className="sale-category">{categoryName(sale.item.category)}</span></td>
-                  <td><span className="rental-primary">{customerName(sale)}</span><span className="rental-secondary">{sale.customer.email}</span><span className="rental-secondary">{sale.customer.phone}</span></td>
-                  <td className="rental-period">{formatSaleDate(sale.date)}</td>
-                  <td><span className="rental-status status-confirmed">{sale.paymentMethod}</span></td>
-                  <td className="rental-amount">{formatPrice(sale.priceCents)}</td>
-                  <td><div className="sales-row-actions"><button type="button" className="icon-button" title="Apri dettaglio" aria-label={`Apri dettaglio vendita ${sale.id}`} onClick={() => setSelectedSale(sale)}><Eye size={17} aria-hidden="true" /></button><button type="button" className="icon-button" title="Scarica ricevuta PDF" aria-label={`Scarica ricevuta PDF vendita ${sale.id}`} onClick={() => downloadReceipt(sale)}><Download size={17} aria-hidden="true" /></button></div></td>
-                </tr>
-              ))}
-              {!visibleSales.length && <tr><td colSpan={7}><div className="rentals-empty"><Search size={25} aria-hidden="true" /><h3>{sales.length ? 'Nessuna vendita trovata' : 'Nessuna vendita da mostrare'}</h3>{sales.length > 0 ? <><p>Modifica la ricerca o il tipo di materiale.</p><button type="button" onClick={resetFilters}>Azzera filtri</button></> : <p>Lo storico verrà collegato alle vendite reali.</p>}</div></td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <p className="rentals-panel-footer">Il riepilogo completo include tutte le vendite, indipendentemente dai filtri.</p>
-      </section>
-
-      {selectedSale && <SaleDetailsDialog key={selectedSale.id} sale={selectedSale} onClose={() => setSelectedSale(null)} />}
-    </div>
-  );
+export function SalesPage(){
+  const {session,location}=useAuth();
+  return session&&location?<History key={`${session.access_token}:${location.id}`} token={session.access_token} locationId={location.id} locationName={location.name}/>:<p role="status">Seleziona una sede per vedere le vendite.</p>;
+}
+function History({token,locationId,locationName}:{token:string;locationId:string;locationName:string}){
+  const [sales,setSales]=useState<SavedSale[]|null>(null),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
+  const [deleting,setDeleting]=useState<SavedSale|null>(null);
+  const [query,setQuery]=useState(''),[category,setCategory]=useState(''),[page,setPage]=useState(0),[selected,setSelected]=useState<SavedSale|null>(null);
+  useEffect(()=>{const c=new AbortController();setError('');apiGet<SavedSale[]>(`/locations/${locationId}/sales`,token,c.signal).then(data=>{if(!c.signal.aborted)setSales(data);}).catch(cause=>{if(!c.signal.aborted)setError(cause instanceof Error?cause.message:'Impossibile caricare le vendite.');});return()=>c.abort();},[token,locationId,attempt]);
+  const categories=[...new Map((sales||[]).flatMap(s=>s.items.map(i=>[i.material_snapshot.category_id,i.material_snapshot.category] as const))).entries()];
+  const text=query.trim().toLocaleLowerCase('it-IT');const phone=text.replace(/[\s()+.\-]/g,'');
+  const filtered=(sales||[]).filter(s=>{
+    const c=s.customer_snapshot;const search=[c.first_name,c.last_name,`${c.last_name} ${c.first_name}`,c.email,c.phone,s.sale_number,...s.items.flatMap(i=>[i.material_snapshot.brand,i.material_snapshot.model,i.material_snapshot.category])].join(' ').toLocaleLowerCase('it-IT');
+    return (!category||s.items.some(i=>i.material_snapshot.category_id===category))&&(search.includes(text)||(/^\d+$/.test(phone)&&(c.phone||'').replace(/[\s()+.\-]/g,'').includes(phone)));
+  });
+  const visible=filtered.slice(page*50,(page+1)*50);
+  return <div className="dashboard-page sales-page"><div className="dashboard-heading"><div><div className="page-heading"><span className="heading-icon"><ShoppingBag size={21}/></span><h1>Storico vendite</h1></div><p className="page-description">Vendite registrate a {locationName}, con articoli, cliente e pagamento.</p></div></div>
+    <section className="stats-section tone-indigo rentals-summary"><div className="stats-grid"><StatCard label="Vendite totali" value={String(sales?.length||0)} detail="Tutto lo storico della sede" icon={ReceiptText}/><StatCard label="Totale vendite" value={saleMoney((sales||[]).reduce((sum,s)=>sum+Math.round(Number(s.total)*100),0)/100)} detail="Importo complessivo" icon={Banknote}/><StatCard label="Acquirenti" value={String(new Set((sales||[]).map(s=>s.customer_id)).size)} detail="Clienti distinti" icon={Users}/></div></section>
+    {error&&<div className="auth-error" role="alert">{error}<button className="sales-button" type="button" onClick={()=>setAttempt(n=>n+1)}>Riprova</button></div>}
+    <section className="rentals-panel"><div className="rentals-panel-heading"><h2>Vendite</h2><span role="status">{filtered.length} di {sales?.length||0}</span></div><div className="rentals-filters"><div className="rental-search"><Search size={17}/><input type="search" aria-label="Cerca vendite" placeholder="Nome, cognome, email, cellulare o articolo…" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></div><select aria-label="Tipo di materiale venduto" value={category} onChange={e=>{setCategory(e.target.value);setPage(0);}}><option value="">Tutti i materiali</option>{categories.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></div>
+      {!sales&&!error&&<p role="status">Caricamento vendite…</p>}
+      <div className="rentals-table-scroll"><table className="rentals-table"><thead><tr><th>Vendita</th><th>Acquirente</th><th>Articoli</th><th>Data e ora</th><th>Pagamento</th><th>Totale</th><th>Azioni</th></tr></thead><tbody>{visible.map(s=><tr key={s.id}><td><button className="sale-id-link" onClick={()=>setSelected(s)}>N. {s.sale_number}</button></td><td>{s.customer_snapshot.first_name} {s.customer_snapshot.last_name}<span className="rental-secondary">{s.customer_snapshot.email}</span><span className="rental-secondary">{s.customer_snapshot.phone}</span></td><td>{s.items.map(i=><span className="rental-secondary" key={i.id}>{i.quantity} × {i.material_snapshot.brand} {i.material_snapshot.model}</span>)}</td><td>{saleDate(s.created_at)}</td><td>{s.payment_method}</td><td>{saleMoney(s.total)}</td><td><button className="icon-button" aria-label={`Apri vendita ${s.sale_number}`} onClick={()=>setSelected(s)}><Eye size={17}/></button><button type="button" className="icon-button customer-delete-button" aria-label={`Elimina vendita ${s.sale_number}`} onClick={()=>setDeleting(s)}><Trash2 size={17}/></button></td></tr>)}{sales&&!visible.length&&<tr><td colSpan={7}>Nessuna vendita da mostrare.</td></tr>}</tbody></table></div>
+      {filtered.length>50&&<div className="rental-customer-actions"><button className="sales-button" disabled={!page} onClick={()=>setPage(p=>p-1)}>Precedente</button><span>Pagina {page+1} di {Math.ceil(filtered.length/50)}</span><button className="sales-button" disabled={(page+1)*50>=filtered.length} onClick={()=>setPage(p=>p+1)}>Successiva</button></div>}
+    </section>{deleting&&<DeleteSaleDialog sale={deleting} token={token} locationId={locationId} onClose={()=>setDeleting(null)} onDeleted={()=>{setSales(current=>current?.filter(s=>s.id!==deleting.id)||[]);setDeleting(null);setSelected(null);setPage(0);}}/>}{selected&&<RealSaleDetails sale={selected} onClose={()=>setSelected(null)}/>}
+  </div>;
+}
+function RealSaleDetails({sale,onClose}:{sale:SavedSale;onClose:()=>void}){
+  const ref=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{ref.current?.showModal();},[]);
+  const c=sale.customer_snapshot;
+  return <dialog ref={ref} className="sale-dialog" onCancel={e=>{e.preventDefault();onClose();}} aria-labelledby="sale-details-title"><div className="sale-dialog-header"><h2 id="sale-details-title">Vendita n. {sale.sale_number}</h2><button className="icon-button" aria-label="Chiudi dettaglio vendita" onClick={onClose}><X size={20}/></button></div><div className="sale-dialog-body"><p><strong>{c.first_name} {c.last_name}</strong><br/>{c.email||'Email non indicata'} · {c.phone||'Cellulare non indicato'}</p><p>{saleDate(sale.created_at)} · {sale.payment_method}</p><div className="rentals-table-scroll"><table className="rentals-table"><thead><tr><th>Tipo</th><th>Marca / modello</th><th>Caratteristiche</th><th>Quantità</th><th>Prezzo unitario</th><th>Totale</th></tr></thead><tbody>{sale.items.map(i=><tr key={i.id}><td>{i.material_snapshot.category}{i.material_snapshot.category_label&&<span className="rental-secondary">{i.material_snapshot.category_label}</span>}</td><td>{i.material_snapshot.brand} {i.material_snapshot.model}{i.material_snapshot.year&&<span className="rental-secondary">Anno {i.material_snapshot.year}</span>}</td><td>{materialDetails(i.material_snapshot.details)}</td><td>{i.quantity}</td><td>{saleMoney(i.unit_price)}</td><td>{saleMoney(i.total)}</td></tr>)}</tbody></table></div>{sale.notes&&<p>Note: {sale.notes}</p>}<p className="sale-grand-total">Totale <strong>{saleMoney(sale.total)}</strong></p></div><div className="sale-dialog-footer"><button className="sales-button" onClick={onClose}>Chiudi</button></div></dialog>;
 }

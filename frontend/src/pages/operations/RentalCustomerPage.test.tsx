@@ -143,10 +143,13 @@ describe('Cliente del nuovo noleggio', () => {
     expect(screen.queryByText('Cliente registrato e selezionato')).toBeNull();
   });
 
-  it('leaves the sale workflow unchanged', () => {
+  it('uses the same customer selection for a sale without rental dates', async () => {
     render(<OperationsPage mode="sale" />);
     expect(screen.getByRole('heading', { name: 'Nuova vendita' })).toBeTruthy();
-    expect(mocks.get).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText('Caricamento clienti…')).toBeNull());
+    expect(mocks.get).toHaveBeenCalledWith('/customers', 'token', expect.any(AbortSignal));
+    expect(screen.getByLabelText('Cognome *')).toBeTruthy();
+    expect(screen.queryByLabelText('Data di inizio *')).toBeNull();
   });
 
   it('keeps rental dates and hotel separate from the customer when changing person', async () => {

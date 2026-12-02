@@ -8,14 +8,14 @@ from app.services.operator_service import get_operator_session, get_authorized_l
 from app.schemas.sale_inventory import SaleArrivalCreate
 
 
-def get_general_sale_inventory(client: httpx.Client, user_id: UUID):
+def get_general_sale_inventory(client: httpx.Client, user_id: UUID, retired: bool = False):
     operator = get_operator_session(client, user_id)
     try:
         return {
             'categories': rental_inventory_repository.list_categories(client),
             'locations': operator.locations,
             'items': sale_inventory_repository.list_stock_for_locations(
-                client, [str(location.id) for location in operator.locations],
+                client, [str(location.id) for location in operator.locations], retired=retired,
             ),
         }
     except httpx.HTTPError as error:
@@ -58,7 +58,7 @@ def sale_inventory_error(error: httpx.HTTPError):
         except (ValueError, AttributeError):
             code = None
         if code in ('PGRST202', 'PGRST204', 'PGRST205', '42703', '42P01'):
-            return HTTPException(503, 'Eseguire 031_sale_stock_arrivals.sql in Supabase.')
+            return HTTPException(503, 'Verifica le migrazioni 031_sale_stock_arrivals.sql e 038_retired_inventory_actions.sql in Supabase.')
         if code == '42501' or error.response.status_code in (401, 403):
             return HTTPException(403, 'Non sei autorizzato a gestire il magazzino vendite di questa sede.')
         if code == 'P0002':

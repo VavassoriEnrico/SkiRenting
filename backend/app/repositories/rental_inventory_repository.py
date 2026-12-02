@@ -138,7 +138,7 @@ def list_retired_items(client: httpx.Client, location_ids: list[str]) -> list[di
         identifiers = ','.join(location_ids[start:start + 100])
         items.extend(read_all(client, 'rental_inventory', {
             'select': f'{ITEM_SELECT},deleted_at,deleted_by,location:locations(id,name)',
-            'location_id': f'in.({identifiers})', 'or': '(deleted_at.not.is.null,status.eq.retired)',
+            'location_id': f'in.({identifiers})', 'or': '(deleted_at.not.is.null,status.eq.retired)', 'dismissed_hidden_at': 'is.null',
             'order': 'id',
         }))
     return items

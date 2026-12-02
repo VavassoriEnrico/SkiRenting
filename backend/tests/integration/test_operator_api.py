@@ -452,18 +452,42 @@ def api(monkeypatch):
                 item['status'] = 'active'
                 next(r for r in state['repairs'] if r['id']==data['p_repair_id'])['status'] = 'completed'
             return httpx.Response(200,json={'id':data['p_repair_id'],'rental_inventory_id':item['id']})
+        if request.url.path in ('/rest/v1/sales', '/rest/v1/rpc/skirenting_confirm_sale', '/rest/v1/rpc/skirenting_delete_sale'):
+            if state.get('sales_error'):
+                return httpx.Response(400, json={'code': state['sales_error'], 'message': 'Schema o vendita non disponibile'})
+            if request.method == 'GET':
+                assert request.url.params['deleted_at'] == 'is.null'
+                assert 'items:sale_items(' in request.url.params['select']
+                assert 'request_data' not in request.url.params['select']
+                site = request.url.params['location_id'][3:]
+                rows = [row for row in state.get('real_sales', []) if row['location_id'] == site]
+                offset = int(request.url.params['offset'])
+                return httpx.Response(200, json=rows[offset:offset+300])
+            state['sales_payload'] = json.loads(request.content)
+            if request.url.path.endswith('delete_sale'):
+                return httpx.Response(204)
+            return httpx.Response(200, json=state['saved_sale'])
+        if request.url.path == '/rest/v1/rpc/skirenting_retired_inventory_action':
+            state['retired_action_payload'] = json.loads(request.content)
+            if state.get('retired_action_error'):
+                return httpx.Response(400,json={'code':state['retired_action_error']})
+            return httpx.Response(204)
         if request.url.path == '/rest/v1/sale_inventory':
             assert request.method == 'GET'
             allowed = request.url.params['location_id'][4:-1].split(',')
             assert set(allowed) <= set(state['locations'])
-            assert request.url.params['quantity'] == 'gt.0'
-            assert request.url.params['deleted_at'] == 'is.null'
+            retired=request.url.params['deleted_at']=='not.is.null'
+            if retired:
+                assert request.url.params['dismissed_hidden_at']=='is.null'
+            else:
+                assert request.url.params['quantity']=='gt.0'
+                assert request.url.params['deleted_at']=='is.null'
             assert request.url.params['order'] == 'id'
             assert 'location:locations(id,name)' in request.url.params['select']
             if state.get('sale_inventory_unavailable'):
                 return httpx.Response(503, json={'message': 'Unavailable'})
             rows = [row for row in state.get('sale_items', [])
-                    if row['location']['id'] in allowed and row['quantity'] > 0 and not row.get('deleted_at')]
+                    if row['location']['id'] in allowed and (bool(row.get('deleted_at')) and not row.get('dismissed_hidden_at') if retired else row['quantity']>0 and not row.get('deleted_at'))]
             offset = int(request.url.params['offset'])
             return httpx.Response(200, json=rows[offset:offset + 300])
         if request.url.path == "/rest/v1/rental_inventory":
@@ -491,6 +515,8 @@ def api(monkeypatch):
             if 'or' in request.url.params:
                 assert request.url.params['or'] == '(deleted_at.not.is.null,status.eq.retired)'
                 rows = [row for row in rows if row.get('deleted_at') or row['status'] == 'retired']
+            if request.url.params.get('dismissed_hidden_at')=='is.null':
+                rows=[row for row in rows if not row.get('dismissed_hidden_at')]
             if general:
                 rows = [row for row in rows if row['location']['id'] in allowed]
             elif not generic:
@@ -2493,3 +2519,101 @@ def test_imported_usage_joins_codes_case_insensitively_with_literal_symbols(api,
     ]
     response = client.get(f"/api/v1/locations/{LOCATION_A}/rental-inventory/{item['id']}", headers=HEADERS)
     assert response.status_code == 200 and response.json()['statistics']['rental_count'] == 2
+
+
+
+def real_sale():
+    return {'id': USER_ID, 'sale_number': 1, 'customer_id': USER_ID, 'location_id': LOCATION_A,
+            'customer_snapshot': {'first_name':'Mario','last_name':'Rossi','email':None,'phone':'333'},
+            'total':'399.80','payment_method':'Carta','notes':None,'created_by':USER_ID,
+            'created_at':'2026-11-26T12:00:00Z','items':[]}
+
+
+def real_sale_payload():
+    return {'sale_id':USER_ID,'customer_id':USER_ID,'items':[{'inventory_id':LOCATION_B,'quantity':2,
+            'expected_unit_price':'199.90'}],'expected_total':'399.80','payment_method':'Carta','notes':None}
+
+
+def test_real_sales_api_confirm_list_and_delete(api):
+    client,state=api
+    state['saved_sale']=real_sale()
+    response=client.post(f'/api/v1/locations/{LOCATION_A}/sales',headers=HEADERS,json=real_sale_payload())
+    assert response.status_code==201 and response.json()['total']=='399.80'
+    assert state['sales_payload']=={'p_location_id':LOCATION_A,'p_sale_id':USER_ID,
+                                   'p_data':{k:v for k,v in real_sale_payload().items() if k!='sale_id'}}
+    state['real_sales']=[real_sale()]
+    response=client.get(f'/api/v1/locations/{LOCATION_A}/sales',headers=HEADERS)
+    assert response.status_code==200 and len(response.json())==1
+    response=client.delete(f'/api/v1/locations/{LOCATION_A}/sales/{USER_ID}',headers=HEADERS)
+    assert response.status_code==204
+    assert state['sales_payload']=={'p_location_id':LOCATION_A,'p_sale_id':USER_ID}
+
+
+@pytest.mark.parametrize('changes', [
+    {'items':[]}, {'payment_method':' '}, {'expected_total':'NaN'},
+    {'items':[{'inventory_id':LOCATION_B,'quantity':True,'expected_unit_price':'1'}]},
+    {'items':[{'inventory_id':LOCATION_B,'quantity':1.5,'expected_unit_price':'1'}]},
+    {'items':[{'inventory_id':LOCATION_B,'quantity':1,'expected_unit_price':'1.001'}]},
+])
+def test_real_sales_validate_before_writing(api,changes):
+    client,state=api
+    response=client.post(f'/api/v1/locations/{LOCATION_A}/sales',headers=HEADERS,json={**real_sale_payload(),**changes})
+    assert response.status_code==422
+    assert 'sales_payload' not in state
+
+
+@pytest.mark.parametrize('method', ['get','post','delete'])
+def test_real_sales_require_assigned_site_and_login(api,method):
+    client,state=api
+    path=f'/api/v1/locations/{UNASSIGNED_LOCATION}/sales'+(f'/{USER_ID}' if method=='delete' else '')
+    kwargs={'json':real_sale_payload()} if method=='post' else {}
+    assert getattr(client,method)(path,**kwargs).status_code==401
+    assert getattr(client,method)(path,headers=HEADERS,**kwargs).status_code==403
+    assert not any('skirenting_confirm_sale' in str(r.url) or r.url.path=='/rest/v1/sales' for r in state['requests'])
+
+
+@pytest.mark.parametrize('code,status', [('PGRST205',503),('PGRST200',503),('42703',503),('P0001',409),('P0002',404),('23505',409),('42501',403),('22023',422)])
+def test_real_sales_report_database_errors(api,code,status):
+    client,state=api
+    state['sales_error']=code
+    response=client.post(f'/api/v1/locations/{LOCATION_A}/sales',headers=HEADERS,json=real_sale_payload())
+    assert response.status_code==status
+    if status==503:
+        assert '037_sales.sql' in response.json()['detail']
+
+
+
+def test_retired_sale_inventory_excludes_active_hidden_and_unassigned_rows(api):
+    client,state=api
+    stock={'id':USER_ID,'quantity':3,'price':199.9,'notes':None,'location':{'id':LOCATION_A,'name':'Madesimo'},
+           'variant':rental_item(0)['variant'],'deleted_at':'2026-12-01T10:00:00Z'}
+    state['sale_items']=[stock,{**stock,'id':LOCATION_B,'deleted_at':None},
+                         {**stock,'id':UNASSIGNED_LOCATION,'dismissed_hidden_at':'2026-12-02T10:00:00Z'},
+                         {**stock,'id':LOCATION_A,'location':{'id':UNASSIGNED_LOCATION,'name':'Esclusa'}}]
+    response=client.get('/api/v1/retired-sale-inventory',headers=HEADERS)
+    assert response.status_code==200
+    assert [row['id'] for row in response.json()['items']]==[USER_ID]
+    assert response.json()['items'][0]['deleted_at'] is not None
+    assert client.get('/api/v1/retired-sale-inventory').status_code==401
+
+
+@pytest.mark.parametrize('kind,action',[('rental','hide'),('sale','hide'),('sale','reactivate')])
+def test_retired_action_api_checks_site_and_forwards_kind_and_action(api,kind,action):
+    client,state=api
+    suffix=f'/retired-inventory/{kind}/{USER_ID}'+('/reactivate' if action=='reactivate' else '')
+    method=client.post if action=='reactivate' else client.delete
+    response=method(f'/api/v1/locations/{LOCATION_A}'+suffix,headers=HEADERS)
+    assert response.status_code==204
+    assert state['retired_action_payload']=={'p_location_id':LOCATION_A,'p_item_id':USER_ID,'p_kind':kind,'p_action':action}
+    state.pop('retired_action_payload')
+    assert method(f'/api/v1/locations/{UNASSIGNED_LOCATION}'+suffix,headers=HEADERS).status_code==403
+    assert 'retired_action_payload' not in state
+
+
+@pytest.mark.parametrize('code,status',[('PGRST202',503),('42501',403),('P0002',404),('22023',409)])
+def test_retired_action_errors_explain_required_migration(api,code,status):
+    client,state=api
+    state['retired_action_error']=code
+    response=client.delete(f'/api/v1/locations/{LOCATION_A}/retired-inventory/sale/{USER_ID}',headers=HEADERS)
+    assert response.status_code==status
+    if status==503:assert '038_retired_inventory_actions.sql' in response.json()['detail']

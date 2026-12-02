@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -66,3 +66,11 @@ class SaleArrivalRead(BaseModel):
     quantity_added: int
     quantity: int
     price: float | None
+
+
+class RetiredSaleStockRead(SaleStockRead):
+    deleted_at: datetime
+
+
+class RetiredSaleInventoryRead(GeneralSaleInventoryRead):
+    items: list[RetiredSaleStockRead]

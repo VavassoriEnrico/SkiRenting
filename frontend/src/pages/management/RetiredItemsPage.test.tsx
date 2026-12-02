@@ -6,9 +6,9 @@ import { RetiredItemsPage } from './RetiredItemsPage';
 import { ManagementPage } from './ManagementPage';
 import type { RentalItem } from '../inventory/rental-inventory';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), auth: { session: { access_token: 'token' } } }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), remove:vi.fn(), auth: { session: { access_token: 'token' } } }));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => mocks.auth }));
-vi.mock('../../lib/api', () => ({ apiGet: mocks.get, apiPost: mocks.post }));
+vi.mock('../../lib/api', () => ({ apiGet: mocks.get, apiPost: mocks.post, apiDelete:mocks.remove }));
 const category = { id: 'ski', code: 'ski', name: 'Sci' };
 const locations = [{ id: 'site-a', name: 'Madesimo' }, { id: 'site-b', name: 'Boscone' }];
 const item: RentalItem = { id: 'unit-a', code: 'SKI001', status: 'retired', is_rentable: false, is_bookable: false,
@@ -23,6 +23,7 @@ const inventory = { categories: [category], locations, items: [
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
   mocks.post.mockReset().mockResolvedValue({});
+  mocks.remove.mockReset().mockResolvedValue(undefined);
   mocks.get.mockReset().mockImplementation((path: string) => Promise.resolve(path === '/retired-rental-inventory'
     ? inventory : { item, statistics: { rental_count: 12, repair_count: 3, rentals_since_last_repair: 2, last_repair_at: '2026-01-01T10:00:00Z' } }));
 });
@@ -108,4 +109,36 @@ it('can cancel reactivation and retains an item when the request fails', async (
   await screen.findByRole('alert');
   expect(within(screen.getByRole('table')).getByText('SKI001')).toBeTruthy();
   expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+
+it('confirms hiding a retired rental next to its existing reactivate button',async()=>{
+  render(<RetiredItemsPage/>);await screen.findByText('SKI001');
+  expect(screen.getByRole('button',{name:'Riattiva articolo SKI001'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Elimina articolo dismesso SKI001'}));
+  expect(mocks.remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'Elimina dai dismessi'}));
+  await screen.findByText('Articolo SKI001 rimosso dall’elenco dei dismessi.');
+  expect(mocks.remove).toHaveBeenCalledWith('/locations/site-a/retired-inventory/rental/unit-a','token',expect.any(AbortSignal));
+  expect(screen.queryByText('SKI001')).toBeNull();expect(screen.getByText('SKI002')).toBeTruthy();
+});
+
+it.each(['reactivate','hide'])('shows sales separately and performs confirmed %s',async(action)=>{
+  const saleStock={id:'stock',variant:item.variant,location:locations[1],quantity:3,price:199.9,notes:null,deleted_at:'2026-12-01T10:00:00Z'};
+  mocks.get.mockImplementation((path:string)=>Promise.resolve(path==='/retired-sale-inventory'?{categories:[category],locations,items:[saleStock]}:inventory));
+  render(<RetiredItemsPage/>);await screen.findByText('SKI001');
+  fireEvent.click(screen.getByRole('button',{name:'Vendita'}));
+  await screen.findByText('Articoli vendita dismessi');expect(screen.queryByText('SKI001')).toBeNull();
+  expect(mocks.get).toHaveBeenCalledWith('/retired-sale-inventory','token',expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole('button',{name:action==='reactivate'?'Riattiva articolo vendita Atomic Redster':'Elimina articolo vendita dismesso Atomic Redster'}));
+  expect(mocks.post).not.toHaveBeenCalled();expect(mocks.remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:action==='reactivate'?'Conferma riattivazione':'Elimina dai dismessi'}));
+  if(action==='reactivate'){
+    await screen.findByText('Articolo riattivato nel magazzino vendite della sede.');
+    expect(mocks.post).toHaveBeenCalledWith('/locations/site-b/retired-inventory/sale/stock/reactivate','token',{},expect.any(AbortSignal));
+  }else{
+    await screen.findByText('Articolo rimosso dall’elenco dei dismessi.');
+    expect(mocks.remove).toHaveBeenCalledWith('/locations/site-b/retired-inventory/sale/stock','token',expect.any(AbortSignal));
+  }
+  expect(screen.queryByText('Redster')).toBeNull();
 });

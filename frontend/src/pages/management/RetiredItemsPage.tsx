@@ -1,4 +1,6 @@
-import { Archive, Eye, RotateCcw, Search, X } from 'lucide-react';
+import { RetiredInventoryActionDialog } from './RetiredInventoryActionDialog';
+import { RetiredSaleItems } from './RetiredSaleItems';
+import { Archive, Eye, RotateCcw, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { useAuth } from '../../auth/AuthProvider';
@@ -14,7 +16,8 @@ const retirementDate = (value: string | null) => value
 
 export function RetiredItemsPage() {
   const { session } = useAuth();
-  return session ? <RetiredItems key={session.access_token} token={session.access_token} /> : <p role="status">Accedi per consultare gli articoli dismessi.</p>;
+  const [mode,setMode]=useState<'rental'|'sale'>('rental');
+  return session ? <><div className="page-mode-switch category-filters" role="group" aria-label="Tipo di articoli dismessi"><button type="button" className={`category-filter${mode==='rental'?' is-selected':''}`} aria-pressed={mode==='rental'} onClick={()=>setMode('rental')}>Noleggio</button><button type="button" className={`category-filter${mode==='sale'?' is-selected':''}`} aria-pressed={mode==='sale'} onClick={()=>setMode('sale')}>Vendita</button></div>{mode==='rental'?<RetiredItems key={session.access_token} token={session.access_token} />:<RetiredSaleItems key={session.access_token} token={session.access_token}/>}</> : <p role="status">Accedi per consultare gli articoli dismessi.</p>;
 }
 
 function RetiredItems({ token }: { token: string }) {
@@ -26,6 +29,7 @@ function RetiredItems({ token }: { token: string }) {
   const [category, setCategory] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RetiredItem | null>(null);
+  const [deleting,setDeleting]=useState<RetiredItem|null>(null);
   const [reactivating, setReactivating] = useState<RetiredItem | null>(null);
   const [notice, setNotice] = useState('');
   useEffect(() => {
@@ -52,11 +56,12 @@ function RetiredItems({ token }: { token: string }) {
         {(query || location || category) && <button type="button" className="reset-filters" onClick={reset}><X size={14} aria-hidden="true" />Azzera filtri</button>}
       </div>
       <div className="rentals-table-scroll" role="region" aria-label="Elenco articoli dismessi" tabIndex={0}><table className="rentals-table"><caption className="sr-only">Singoli esemplari dismessi, con sede e data di dismissione</caption><thead><tr><th scope="col">Codice</th><th scope="col">Marca</th><th scope="col">Modello</th><th scope="col">Tipo</th><th scope="col">Misura / taglia</th><th scope="col">Sede</th><th scope="col">Data dismissione</th><th scope="col">Azioni</th></tr></thead><tbody>
-        {error ? <tr><td colSpan={8}><div className="rentals-empty"><p className="auth-error" role="alert">{error}</p><button type="button" className="sales-button" onClick={() => setAttempt(value => value + 1)}>Riprova</button></div></td></tr> : !data ? <tr><td colSpan={8}><div className="rentals-empty" role="status">Caricamento articoli dismessi…</div></td></tr> : visible.map(item => <tr key={item.id} className="inventory-clickable-row" onClick={event => { if (!(event.target as HTMLElement).closest('button')) setSelected(item); }}><th scope="row" className="unit-code">{item.code}</th><td>{item.variant.brand}</td><td>{item.variant.model}</td><td>{item.variant.category.name}</td><td>{sizeLabel(item.variant)}</td><td>{item.location.name}</td><td>{retirementDate(item.deleted_at)}</td><td><div className="sales-row-actions"><button type="button" className="icon-button" aria-label={`Vedi articolo dismesso ${item.code}`} aria-haspopup="dialog" onClick={() => setSelected(item)}><Eye size={17} aria-hidden="true" /></button><button type="button" className="sales-button" aria-label={`Riattiva articolo ${item.code}`} onClick={() => { setNotice(''); setReactivating(item); }}><RotateCcw size={14} aria-hidden="true" />Riattiva</button></div></td></tr>)}
+        {error ? <tr><td colSpan={8}><div className="rentals-empty"><p className="auth-error" role="alert">{error}</p><button type="button" className="sales-button" onClick={() => setAttempt(value => value + 1)}>Riprova</button></div></td></tr> : !data ? <tr><td colSpan={8}><div className="rentals-empty" role="status">Caricamento articoli dismessi…</div></td></tr> : visible.map(item => <tr key={item.id} className="inventory-clickable-row" onClick={event => { if (!(event.target as HTMLElement).closest('button')) setSelected(item); }}><th scope="row" className="unit-code">{item.code}</th><td>{item.variant.brand}</td><td>{item.variant.model}</td><td>{item.variant.category.name}</td><td>{sizeLabel(item.variant)}</td><td>{item.location.name}</td><td>{retirementDate(item.deleted_at)}</td><td><div className="sales-row-actions"><button type="button" className="icon-button" aria-label={`Vedi articolo dismesso ${item.code}`} aria-haspopup="dialog" onClick={() => setSelected(item)}><Eye size={17} aria-hidden="true" /></button><button type="button" className="sales-button" aria-label={`Riattiva articolo ${item.code}`} onClick={() => { setNotice(''); setReactivating(item); }}><RotateCcw size={14} aria-hidden="true" />Riattiva</button><button type="button" className="icon-button customer-delete-button" aria-label={`Elimina articolo dismesso ${item.code}`} onClick={()=>{setNotice('');setDeleting(item);}}><Trash2 size={17} aria-hidden="true"/></button></div></td></tr>)}
         {!error && data && !visible.length && <tr><td colSpan={8}><div className="rentals-empty"><h3>{data.items.length ? 'Nessun articolo corrisponde ai filtri' : 'Nessun articolo dismesso'}</h3><p>{data.items.length ? 'Prova un altro filtro.' : 'Qui compariranno gli esemplari dismessi dal magazzino noleggio.'}</p></div></td></tr>}
       </tbody></table></div>
       {filtered.length > 30 && <div className="rental-equipment-pagination"><span>{currentPage * 30 + 1}–{Math.min((currentPage + 1) * 30, filtered.length)} di {filtered.length}</span><div><button type="button" className="sales-button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Precedenti</button><button type="button" className="sales-button" disabled={(currentPage + 1) * 30 >= filtered.length} onClick={() => setPage(currentPage + 1)}>Successivi</button></div></div>}
     </section>
+    {deleting&&<RetiredInventoryActionDialog id={deleting.id} name={`${deleting.variant.brand} ${deleting.variant.model} · ${deleting.code}`} locationId={deleting.location.id} locationName={deleting.location.name} kind="rental" action="hide" token={token} onClose={()=>setDeleting(null)} onDone={()=>{setData(current=>current?{...current,items:current.items.filter(item=>item.id!==deleting.id)}:null);setSelected(current=>current?.id===deleting.id?null:current);setNotice(`Articolo ${deleting.code} rimosso dall’elenco dei dismessi.`);setDeleting(null);}}/>}
     {reactivating && <ReactivateItemDialog item={reactivating} token={token} onClose={() => setReactivating(null)} onReactivated={() => {
       setData(current => current ? { ...current, items: current.items.filter(item => item.id !== reactivating.id) } : null);
       setSelected(current => current?.id === reactivating.id ? null : current);

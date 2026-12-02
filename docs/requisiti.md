@@ -193,11 +193,11 @@ dalla verifica già conclusa al punto 23.
 21. Verificare i collegamenti fra materiale storico e attuale per le statistiche individuali.
 22. Controllare i dati anomali storici conservati senza correzioni automatiche.
 23. **COMPLETATO — Migrazioni e configurazione Supabase fino alla 034 verificate dall'utente.**
-24. Definire lo schema vendita con testata e righe per più prodotti.
-25. Realizzare vendita: cliente, prodotti/quantità, pagamento e conferma.
-26. Scalare quantità e registrare vendita atomicamente, verificando disponibilità.
-27. Collegare lo storico vendite ai dati reali.
-28. Collegare ricerca, filtri e popup vendite ai record effettivi.
+24. **IMPLEMENTATO — Schema vendita con testata e righe per più prodotti (037).**
+25. **IMPLEMENTATO — Vendita: cliente, prodotti/quantità, pagamento e conferma.**
+26. **IMPLEMENTATO — Quantità e vendita registrate atomicamente, con verifica disponibilità e ritentativi senza duplicati.**
+27. **IMPLEMENTATO — Storico vendite collegato ai dati reali.**
+28. **IMPLEMENTATO — Ricerca, filtri e popup vendite collegati ai record effettivi.**
 29. PDF della singola vendita con dati reali.
 30. Riepilogo PDF di tutte le vendite.
 31. Concordare dati e diciture del documento da consegnare al cliente.
@@ -248,3 +248,25 @@ L'utente ha confermato che ora il conteggio sembra funzionare.
 Foto documento (punto 7): disponibile anche lo scatto dalla webcam del PC, con
 anteprima, possibilità di rifare e conferma di salvataggio. Nessun audio;
 caricamento file mantenuto come alternativa. Riusa Storage privato e migrazione 036.
+
+
+Vendite — 26 novembre 2026: implementate nuova vendita e storico reale tramite
+037_sales.sql (sales e sale_items). Cliente con lo stesso form del noleggio,
+articoli in tabella con ricerca e quantità, metodo di pagamento e note.
+Conferma atomica con verifica prezzi/disponibilità, snapshot e ritentativo senza duplicati.
+Per richiesta dell'utente, il cestino nello storico annulla logicamente la vendita
+con conferma e ripristina le quantità della sede una sola volta. Le righe restano
+conservate nel database. L'utente ha confermato che storico e cancellazione con
+ripristino del magazzino funzionano; aggiornamento del registro di collaudo rinviato
+alla fine delle prove, come richiesto.
+
+
+Aggiornamento 2 dicembre 2026: completati i collegamenti del cestino per sede nel
+magazzino generale vendite e della pagina Articoli dismessi nella sezione Magazzino.
+La pagina distingue Noleggio/Vendita con gli stessi pulsanti delle altre pagine;
+entrambi hanno cestino con conferma, e la vendita ha anche Riattiva.
+Il cestino nei dismessi nasconde la riga dall’elenco, conservando storico e
+collegamenti. La riattivazione vendita mantiene quantità e sede archiviate.
+Richiede l’esecuzione di 038_retired_inventory_actions.sql in Supabase; non ancora
+confermata dall’utente. Verifiche locali: 290 test frontend, 571 backend superati,
+1 test backend saltato per assenza del file privato di importazione.

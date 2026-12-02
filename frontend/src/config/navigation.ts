@@ -1,4 +1,4 @@
-import { CalendarDays, CalendarPlus, ChartNoAxesCombined, House, Package, ReceiptText, RotateCcw, ShoppingCart, Users, Wrench, Settings2 } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChartNoAxesCombined, House, Package, ReceiptText, RotateCcw, ShoppingCart, Users, Wrench, Settings2, Archive } from 'lucide-react';
 
 export const navigationSections = [
   {
@@ -41,12 +41,13 @@ export const navigationSections = [
     items: [
       { href: '/magazzino-sede', label: 'Magazzino sede', icon: Package },
       { href: '/magazzino-generale', label: 'Magazzino generale', icon: Package },
+      { href: '/magazzino/articoli-dismessi', label: 'Articoli dismessi', icon: Archive },
     ],
   },
   {
     id: 'management', label: 'Amministrazione',
     items: [
-      { href: '/management', label: 'Gestione', icon: Settings2 },
+      { href: '/management', label: 'Gestione', icon: Settings2, Archive },
     ],
   },
 ];

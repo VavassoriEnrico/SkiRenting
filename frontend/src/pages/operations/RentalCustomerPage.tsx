@@ -1,4 +1,8 @@
-import { CalendarPlus, Check, Plus, Search, UserRound } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { SaleCheckout } from '../sales/SaleCheckout';
+import { saleMoney } from '../sales/sale';
+import type { SavedSale } from '../sales/sale';
+import { CalendarPlus, Check, Plus, Search, UserRound, ShoppingCart } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
@@ -28,15 +32,17 @@ import type { SavedBooking } from './RentalBookingSuccess';
 type CustomerValues = { first_name: string; last_name: string; email: string; phone: string; notes: string; birth_date: string; skill_level: SkillLevel | ''; language: string; country_code: string };
 const emptyValues: CustomerValues = { first_name: '', last_name: '', email: '', phone: '', notes: '', birth_date: '', skill_level: '', language: '', country_code: '' };
 
-export function RentalCustomerPage({seasonal=false}:{seasonal?:boolean}) {
+export function RentalCustomerPage({seasonal=false,sale=false}:{seasonal?:boolean;sale?:boolean}) {
   const { session, location } = useAuth();
   const [revision, setRevision] = useState(0);
   return session
-    ? <RentalCustomerForm key={`${seasonal}:${session.access_token}:${location?.id}:${revision}`} seasonal={seasonal} token={session.access_token} locationId={location?.id} locationName={location?.name} onNew={() => setRevision((current) => current + 1)} />
+    ? <RentalCustomerForm key={`${sale}:${seasonal}:${session.access_token}:${location?.id}:${revision}`} sale={sale} seasonal={seasonal} token={session.access_token} locationId={location?.id} locationName={location?.name} onNew={() => setRevision((current) => current + 1)} />
     : <p role="status">Accedi per iniziare un noleggio.</p>;
 }
 
-function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal }: { seasonal:boolean; token: string; locationId?: string; locationName?: string; onNew: () => void }) {
+function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, sale }: { sale:boolean; seasonal:boolean; token: string; locationId?: string; locationName?: string; onNew: () => void }) {
+  const [salePending,setSalePending] = useState(false);
+  const [savedSale,setSavedSale] = useState<SavedSale|null>(null);
   const [customers, setCustomers] = useState<Customer[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -188,17 +194,19 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal }
     }
   }
 
+  if (savedSale) return <div className="dashboard-page"><h1>{savedSale.deleted_at?'Vendita già annullata':'Vendita registrata'}</h1><p>Vendita n. {savedSale.sale_number} · Totale {saleMoney(savedSale.total)}</p><p>Quantità del magazzino aggiornate.</p><button className="sales-button sales-button-primary" type="button" onClick={onNew}>Nuova vendita</button> <Link className="sales-button" to="/vendite">Apri storico vendite</Link></div>;
   if (confirmed && selected) return <RentalBookingSuccess booking={confirmed} customer={selected} onNew={onNew} />;
 
   return (
     <div className="dashboard-page rental-customer-page">
       <div className="dashboard-heading"><div>
-        <div className="page-heading"><span className="heading-icon"><CalendarPlus size={21} aria-hidden="true" /></span><h1>{seasonal?'Nuovo noleggio stagionale':'Nuovo noleggio'}</h1></div>
-        <p className="page-description">{seasonal?'Compila il cliente e aggiungi il materiale: i pack stagionali vengono riconosciuti automaticamente.':'Compila cliente e soggiorno, aggiungi il materiale e conferma il noleggio.'}</p>
+        <div className="page-heading"><span className="heading-icon"><span aria-hidden="true">{sale?<ShoppingCart size={21}/>:<CalendarPlus size={21}/>}</span></span><h1>{sale?'Nuova vendita':seasonal?'Nuovo noleggio stagionale':'Nuovo noleggio'}</h1></div>
+        <p className="page-description">{sale?'Seleziona il cliente e aggiungi gli articoli dalla tabella del magazzino.':seasonal?'Compila il cliente e aggiungi il materiale: i pack stagionali vengono riconosciuti automaticamente.':'Compila cliente e soggiorno, aggiungi il materiale e conferma il noleggio.'}</p>
       </div></div>
 
       <fieldset className="rental-booking-fields rental-booking-sheet" disabled={confirming}>
-      <div className="rental-booking-overview">
+      <fieldset className="sale-customer-lock" disabled={salePending}>
+      <div className={`rental-booking-overview${sale?' sale-customer-overview':''}`}>
       <RentalSection id="rental-customer" title="Dati del cliente">
         <form className="rental-customer-body" noValidate={!!selected} onSubmit={saveCustomer}>
           <div className="rental-form-grid rental-customer-fields">
@@ -234,24 +242,26 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal }
             <label>Lingua (codice)<input maxLength={2} pattern="[A-Za-z]{2}" placeholder="IT" value={values.language} readOnly={!!selected} disabled={saving} onChange={(event) => setValues({ ...values, language: event.target.value.toUpperCase() })} /></label>
             <label>Paese (codice)<input maxLength={2} pattern="[A-Za-z]{2}" placeholder="IT" value={values.country_code} readOnly={!!selected} disabled={saving} onChange={(event) => setValues({ ...values, country_code: event.target.value.toUpperCase() })} /></label>
           </div>}
-          {(selected || isNew) && !phoneComplete && <p className="rental-form-hint" role="status">Inserisci il cellulare del cliente per proseguire con il nuovo noleggio. Il recapito sarà salvato nella sua anagrafica.</p>}
+          {(selected || isNew) && !phoneComplete && <p className="rental-form-hint" role="status">Inserisci il cellulare del cliente per proseguire con {sale?'la nuova vendita':'il nuovo noleggio'}. Il recapito sarà salvato nella sua anagrafica.</p>}
           {selected && <CustomerDocument key={selected.id} customerId={selected.id} token={token} />}
           {isNew && <p className="rental-form-hint">Salva il cliente per aggiungere la foto del documento.</p>}
           {saveError && <p className="auth-error" role="alert">{saveError}</p>}
           {selected && <div className="rental-customer-selected" role="status"><Check size={20} aria-hidden="true" /><div><strong>{registered ? 'Cliente registrato e selezionato' : 'Cliente selezionato'}</strong><p>{selected.first_name} {selected.last_name}</p></div></div>}
-          {contactsChanged && <p className="rental-form-hint">Salva i recapiti oppure conferma il noleggio per aggiornarli nell’anagrafica del cliente.</p>}
+          {contactsChanged && <p className="rental-form-hint">Salva i recapiti oppure conferma {sale?'la vendita':'il noleggio'} per aggiornarli nell’anagrafica del cliente.</p>}
           {(selected || isNew) && <div className="rental-customer-actions">
             <button className="sales-button" type="button" disabled={saving} onClick={searchAgain}><Search size={16} aria-hidden="true" />{selected ? 'Cambia cliente' : 'Torna alla ricerca'}</button>
             {(isNew || contactsChanged) && <button className="sales-button sales-button-primary" type="submit" disabled={saving}>{saving ? 'Salvataggio…' : isNew ? 'Salva nuovo cliente' : 'Salva recapiti'}</button>}
           </div>}
         </form>
       </RentalSection>
-      <>{seasonal?<SeasonalPeriodFields season={season} error={seasonError} period={period} onChange={setPeriod}/>:<RentalPeriodFields value={period} onChange={setPeriod}/>}</>
+      {!sale&&<>{seasonal?<SeasonalPeriodFields season={season} error={seasonError} period={period} onChange={setPeriod}/>:<RentalPeriodFields value={period} onChange={setPeriod}/>}</>}
       </div>
       <div className="rental-form-grid rental-booking-notes-row">
         {(selected || isNew) && <label>Note cliente<textarea maxLength={5000} readOnly={!!selected} disabled={saving} value={values.notes} onChange={(event) => setValues({ ...values, notes: event.target.value })} /></label>}
-        <label>Note prenotazione<textarea maxLength={5000} value={bookingNotes} onChange={(event) => setBookingNotes(event.target.value)} placeholder="Annotazioni per questo noleggio (facoltative)" /></label>
+        {!sale&&<label>Note prenotazione<textarea maxLength={5000} value={bookingNotes} onChange={(event) => setBookingNotes(event.target.value)} placeholder="Annotazioni per questo noleggio (facoltative)" /></label>}
       </div>
+      </fieldset>
+      {sale?<SaleCheckout token={token} locationId={locationId} locationName={locationName} customer={selected} phoneComplete={phoneComplete} customerSaving={saving} onBusyChange={setConfirming} onPendingChange={setSalePending} onConfirmed={setSavedSale} beforeConfirm={async()=>{const controller=new AbortController();saveRequest.current=controller;await updateContacts(controller);}}/>:<>
       <RentalEquipmentSection startsOn={period.starts_on} endsOn={period.ends_on} token={token} locationId={locationId} locationName={locationName} selected={equipment} onAdd={(item) => setEquipment((current) => current.some((entry) => entry.id === item.id) ? (item.is_generic?current.map(entry=>entry.id===item.id?{...entry,quantity:(entry.quantity||1)+1}:entry):current) : [...current, item])} onRemove={(id) => setEquipment((current) => current.flatMap(item=>item.id!==id?[item]:item.is_generic&&(item.quantity||1)>1?[{...item,quantity:(item.quantity||1)-1}]:[]))} />
       <>{seasonal?<SeasonalRecapSection token={token} locationId={locationId} season={season} customer={selected} period={period} equipment={equipment} onQuoteChange={receiveSeasonalQuote}/>:<RentalRecapSection token={token} locationId={locationId} customer={selected} period={period} equipment={equipment} onQuoteChange={setQuote} bookingNotes={bookingNotes}/>}</>
       <RentalPaymentSection total={currentTotal} value={payment} onChange={setPayment} />
@@ -260,6 +270,7 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal }
         {!paymentState.complete && <p className="rental-form-hint">Completa cliente, periodo, materiale, prezzi e scelta del pagamento per confermare.</p>}
         <button className="sales-button sales-button-primary" type="button" disabled={confirming || !paymentState.complete || !phoneComplete || !selected || !locationId} onClick={() => void confirmBooking()}>{confirming ? 'Conferma in corso…' : seasonal?'Conferma stagionale':'Conferma noleggio'}</button>
       </div>
+      </>}
       </fieldset>
     </div>
   );

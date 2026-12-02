@@ -194,7 +194,7 @@ def get_retired_inventory(client: httpx.Client, user_id: UUID):
             'items': rental_inventory_repository.list_retired_items(client, [str(site.id) for site in operator.locations]),
         }
     except httpx.HTTPError as error:
-        raise HTTPException(503, 'Impossibile caricare gli articoli dismessi. Verifica che la migrazione 032 sia stata eseguita.') from error
+        raise HTTPException(503, 'Impossibile caricare gli articoli dismessi. Verifica le migrazioni 032 e 038_retired_inventory_actions.sql in Supabase.') from error
 
 
 def reactivate_item(client: httpx.Client, user_id: UUID, location_id: UUID, item_id: UUID):

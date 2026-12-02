@@ -8,9 +8,9 @@ import { groupGeneralItems, groupSaleStock, rowQuantity, rowSalePrice, salePrice
 import type { GeneralItem, SaleStock } from './general-inventory';
 import type { RentalVariant } from './rental-inventory';
 
-const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), auth: { session: { access_token: 'token' }, location: { id: 'a', name: 'Madesimo' } } }));
+const mocks = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), apiDelete: vi.fn(), auth: { session: { access_token: 'token' }, location: { id: 'a', name: 'Madesimo' } } }));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => mocks.auth }));
-vi.mock('../../lib/api', () => ({ apiGet: mocks.apiGet, apiPost: mocks.apiPost }));
+vi.mock('../../lib/api', () => ({ apiGet: mocks.apiGet, apiPost: mocks.apiPost, apiDelete: mocks.apiDelete }));
 const locations = [{ id: 'a', name: 'Madesimo' }, { id: 'b', name: 'Boscone' }];
 const category = { id: 'ski', code: 'ski', name: 'Sci' };
 const first: GeneralItem = {
@@ -35,6 +35,7 @@ beforeEach(() => {
     return Promise.resolve(item?{item,statistics:{rental_count:7,repair_count:2,rentals_since_last_repair:3,last_repair_at:'2026-01-01T10:00:00Z'}}:inventory);
   });
   mocks.apiPost.mockReset();
+  mocks.apiDelete.mockReset().mockResolvedValue(undefined);
   mocks.auth.location = locations[0];
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
 });
@@ -360,4 +361,23 @@ it('switches the unified general warehouse between rental and sale data',async()
   fireEvent.click(screen.getByRole('button',{name:'Noleggio'}));
   await screen.findByRole('heading',{name:'Magazzino generale noleggi'});
   await screen.findByText('ANOMALY');
+});
+
+
+it('deletes only the chosen site stock and keeps the general popup open',async()=>{
+  mocks.apiGet.mockResolvedValue({locations,categories:[category],items:saleItems});
+  render(<GeneralInventoryPage mode="sale"/>);await screen.findByText('ANOMALY');
+  fireEvent.click(screen.getByRole('button',{name:/Elimina articolo BLIZZARD ANOMALY per sede/}));
+  fireEvent.click(screen.getByRole('button',{name:'Elimina BLIZZARD ANOMALY da Boscone'}));
+  expect(mocks.apiDelete).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'Elimina articolo'}));
+  await waitFor(()=>expect(screen.queryByRole('heading',{name:'Elimina articolo dal magazzino'})).toBeNull());
+  expect(mocks.apiDelete).toHaveBeenCalledWith('/locations/b/sale-inventory/stock2','token',expect.any(AbortSignal));
+  expect(screen.getByRole('dialog')).toBeTruthy();expect(screen.getByText('3 esemplari complessivi')).toBeTruthy();
+  expect(screen.queryByRole('region',{name:'Esemplari a Boscone'})).toBeNull();
+  expect(screen.getByRole('region',{name:'Esemplari a Madesimo'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Elimina BLIZZARD ANOMALY da Madesimo'}));
+  fireEvent.click(screen.getByRole('button',{name:'Elimina articolo'}));
+  await screen.findByText('0 esemplari complessivi');expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(mocks.apiGet).toHaveBeenCalledTimes(1);
 });

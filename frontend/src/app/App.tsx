@@ -30,6 +30,7 @@ export function App() {
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/clienti" element={<CustomersPage />} />
         <Route path="/management" element={<ManagementPage />} />
+        <Route path="/magazzino/articoli-dismessi" element={<RetiredItemsPage />} />
         <Route path="/management/articoli-dismessi" element={<RetiredItemsPage />} />
         <Route path="/management/tariffe-stagionali" element={<SeasonalRatesPage/>}/>
         <Route path="/management/promozioni" element={<PromotionsPage />} />
