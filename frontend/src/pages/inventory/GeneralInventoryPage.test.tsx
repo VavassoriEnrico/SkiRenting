@@ -62,6 +62,46 @@ describe('Raggruppamento generale', () => {
 });
 
 describe('Magazzino generale noleggi', () => {
+  it('archives the chosen code in its own location and keeps the model sheet open', async () => {
+    mocks.apiPost.mockResolvedValue({ item_ids: ['two'] });
+    render(<GeneralInventoryPage />);
+    await screen.findByText('ANOMALY');
+    fireEvent.click(screen.getByRole('button', { name: /Apri esemplari/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismetti esemplare SKI002' }));
+    const confirmation = screen.getByRole('dialog', { name: 'Dismetti esemplari' });
+    expect(within(confirmation).getByText('Magazzino noleggio · Boscone')).toBeTruthy();
+    const model = screen.getByRole('dialog', { name: 'BLIZZARD ANOMALY' });
+    expect(within(model).getByRole('button', { name: 'Chiudi elenco esemplari' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Dismetti 1 esemplare' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Dismetti esemplari' })).toBeNull());
+    expect(mocks.apiPost).toHaveBeenCalledWith('/locations/b/rental-inventory/archive', 'token', { item_ids: ['two'] }, expect.any(AbortSignal));
+    expect(screen.getByRole('dialog', { name: 'BLIZZARD ANOMALY' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Vedi SKI002' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Vedi SKI001' })).toBeTruthy();
+    expect(screen.getByText('1 esemplari complessivi')).toBeTruthy();
+  });
+
+  it('shows the same material sections and loads tariffs for each represented group on opening', async () => {
+    const get = mocks.apiGet.getMockImplementation()!;
+    mocks.apiGet.mockImplementation((path: string, ...args: unknown[]) => path === '/rental-rates'
+      ? Promise.resolve({ rates: [{ group_id: 'race', daily_price_1_day: 15 }, { group_id: 'allmountain', daily_price_1_day: 20 }] })
+      : get(path, ...args));
+    render(<GeneralInventoryPage />);
+    await screen.findByText('ANOMALY');
+    fireEvent.click(screen.getByRole('button', { name: /Apri esemplari/ }));
+    expect(screen.getByRole('heading', { name: 'Scheda materiale' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Esemplari e codici univoci' })).toBeNull();
+    const race = screen.getByText('Tariffa · RACE');
+    const allmountain = screen.getByText('Tariffa · ALLMOUNTAIN');
+    expect(race.closest('details')!.open).toBe(false);
+    expect(allmountain.closest('details')!.open).toBe(false);
+    expect(mocks.apiGet.mock.calls.some(([path]) => path === '/rental-rates')).toBe(false);
+    fireEvent.click(race);
+    await screen.findByText(/15,00\s€ \/ giorno/);
+    fireEvent.click(allmountain);
+    await screen.findByText(/20,00\s€ \/ giorno/);
+  });
+
   it('loads all sites independently of the selected site and shows separate unit lists', async () => {
     mocks.auth.location = locations[1];
     render(<GeneralInventoryPage />);
@@ -206,17 +246,20 @@ describe('Magazzino generale vendite', () => {
 });
 
 
-it('shows the three rental cards across all sites without changing totals when filtering', async () => {
+it('shows only the per-site rental cards and keeps their totals when filtering', async () => {
   mocks.auth.location=locations[1];
   render(<GeneralInventoryPage />);
   await screen.findByText('ANOMALY');
-  const summary=within(screen.getByRole('region',{name:'Riepilogo magazzino generale noleggi'}));
-  const cardValue=(name:string)=>summary.getByRole('heading',{name}).closest('article')!.querySelector('.stat-value')!.textContent;
-  expect(cardValue('Articoli totali')).toBe('2');
+  expect(screen.queryByRole('region',{name:'Riepilogo magazzino generale noleggi'})).toBeNull();
+  expect(screen.queryByRole('heading',{name:'Articoli totali'})).toBeNull();
+  const site=within(screen.getByRole('region',{name:'Riepilogo sede Madesimo'}));
+  const cardValue=(name:string)=>site.getByRole('heading',{name}).closest('article')!.querySelector('.stat-value')!.textContent;
+  expect(cardValue('Articoli a Madesimo')).toBe('1');
   expect(cardValue('Attualmente noleggiati')).toBe('1');
-  expect(cardValue('Attualmente in riparazione')).toBe('1');
+  expect(cardValue('Attualmente in riparazione')).toBe('0');
+  expect(screen.getByRole('region',{name:'Riepilogo sede Boscone'})).toBeTruthy();
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'nessuna corrispondenza'}});
-  expect(cardValue('Articoli totali')).toBe('2');
+  expect(cardValue('Articoli a Madesimo')).toBe('1');
   expect(cardValue('Attualmente noleggiati')).toBe('1');
   expect(mocks.apiGet).toHaveBeenCalledTimes(1);
 });
@@ -368,7 +411,7 @@ it('deletes only the chosen site stock and keeps the general popup open',async()
   mocks.apiGet.mockResolvedValue({locations,categories:[category],items:saleItems});
   render(<GeneralInventoryPage mode="sale"/>);await screen.findByText('ANOMALY');
   fireEvent.click(screen.getByRole('button',{name:/Elimina articolo BLIZZARD ANOMALY per sede/}));
-  fireEvent.click(screen.getByRole('button',{name:'Elimina BLIZZARD ANOMALY da Boscone'}));
+  fireEvent.click(screen.getByRole('button',{name:'Archivia BLIZZARD ANOMALY da Boscone'}));
   expect(mocks.apiDelete).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Elimina articolo'}));
   await waitFor(()=>expect(screen.queryByRole('heading',{name:'Elimina articolo dal magazzino'})).toBeNull());
@@ -376,7 +419,7 @@ it('deletes only the chosen site stock and keeps the general popup open',async()
   expect(screen.getByRole('dialog')).toBeTruthy();expect(screen.getByText('3 esemplari complessivi')).toBeTruthy();
   expect(screen.queryByRole('region',{name:'Esemplari a Boscone'})).toBeNull();
   expect(screen.getByRole('region',{name:'Esemplari a Madesimo'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'Elimina BLIZZARD ANOMALY da Madesimo'}));
+  fireEvent.click(screen.getByRole('button',{name:'Archivia BLIZZARD ANOMALY da Madesimo'}));
   fireEvent.click(screen.getByRole('button',{name:'Elimina articolo'}));
   await screen.findByText('0 esemplari complessivi');expect(screen.getByRole('dialog')).toBeTruthy();
   expect(mocks.apiGet).toHaveBeenCalledTimes(1);

@@ -646,6 +646,7 @@ h1 { margin: 0; font-size: 1.6875rem; font-weight: 700; letter-spacing: -0.8px; 
 .promotions-form legend { color: #7c3aed; }
 .promotion-weekdays { margin-top: 16px; }
 .promotions-list { margin-top: 24px; }
+.promotions-list > .rentals-table-scroll { margin-top: 16px; }
 
 .rental-booking-overview > .rental-section > h2 { padding-bottom: 12px; border-bottom: 1px solid #c4b5fd; }
 .rental-booking-notes-row { padding-top: 18px; border-top: 1px solid #c4b5fd; }
@@ -884,4 +885,133 @@ h1 { margin: 0; font-size: 1.6875rem; font-weight: 700; letter-spacing: -0.8px; 
 @media (max-width: 700px) {
   .sale-history-overview { grid-template-columns: 1fr; gap: 22px; }
   .sale-history-overview > .sale-detail-section + .sale-detail-section { border-left: 0; border-top: 1px solid #ddd6fe; padding: 18px 0 0; }
+}
+
+/* Gestione: configurazioni leggibili, moduli compatti e listini per gruppo. */
+.management-page > .rentals-panel { border-color: #ddd6fe; border-radius: 12px; box-shadow: none; }
+.management-page .rentals-panel-heading h2, .management-page .inventory-categories h2 { color: #7c3aed; font-size: 1rem; }
+.management-page .rentals-table { font-size: 0.8125rem; }
+.management-page .rentals-table .rental-secondary { font-size: 0.6875rem; }
+.management-page .rental-inventory-notice { background: #faf8ff; border-color: #ddd6fe; font-size: 0.8125rem; }
+.management-page .rental-form-grid input, .management-page .rental-form-grid select, .management-page .hotel-discount-editor input { border-color: #a78bda; }
+.management-page .rental-form-grid label { font-size: 0.8125rem; }
+.management-section + .management-section { margin-top: 32px; padding-top: 24px; border-top: 1px solid #ddd6fe; }
+.management-section > h2 { margin: 0 0 18px; color: #7c3aed; font-size: 1rem; font-weight: 600; }
+.management-home .management-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.management-home .management-card { display: flex; align-items: flex-start; gap: 16px; padding: 22px; border-radius: 12px; }
+.management-home .management-card-icon { padding: 12px; border-radius: 10px; background: #f5f3ff; color: #7c3aed; }
+.management-card-copy { min-width: 0; }
+.management-card-copy h3 { margin: 2px 0 8px; font-size: 1rem; font-weight: 600; }
+.management-card-copy p { margin: 0; line-height: 1.5; }
+.management-home .management-card-action { margin-top: 16px; color: #7c3aed; }
+.management-create { margin: 0 20px; border-top: 1px solid #ddd6fe; }
+.management-create > summary { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 0; cursor: pointer; list-style: none; color: #7c3aed; font-size: 0.875rem; font-weight: 600; }
+.management-create > summary::-webkit-details-marker { display: none; }
+.management-create > summary::after { content: '+'; font-size: 1.375rem; font-weight: 400; }
+.management-create[open] > summary::after { content: '−'; }
+.management-create > summary h2 { margin: 0; font-size: 0.875rem; }
+.management-create .rental-customer-body { padding: 0 0 22px; }
+.management-create > summary:focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; border-radius: 6px; }
+.management-promotion-create { border-top: 0; }
+.management-page .hotels-add-form, .management-page .seasonal-settings .rental-form-grid { grid-template-columns: 1fr 1fr auto; align-items: end; }
+.hotels-page .rentals-table { min-width: 520px; }
+.promotions-page .rentals-table { min-width: 650px; }
+.promotions-page .rental-form-section { margin: 0 0 18px; padding: 0; border: 0; }
+.promotions-page .rental-form-section legend { margin-bottom: 14px; color: #64748b; font-size: 0.8125rem; }
+.rates-category-list > .rentals-panel-heading { padding: 0 0 16px; }
+.rate-groups-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.rate-group-card { min-width: 0; margin: 0; padding: 18px; border: 1px solid #c4b5fd; border-top: 2px solid #7c3aed; border-radius: 12px; background: #fff; }
+.rate-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.rate-group-heading h3 { margin: 0; color: #7c3aed; font-size: 1rem; }
+.rate-group-heading p { margin: 6px 0 0; color: #64748b; font-size: 0.6875rem; line-height: 1.5; }
+.rate-unsaved { color: #7c3aed; font-weight: 600; }
+.management-page .rate-group-table { min-width: 0; table-layout: fixed; }
+.management-page .rate-group-table th, .management-page .rate-group-table td { padding: 8px 10px; }
+.management-page .rate-group-table thead th { font-size: 0.6875rem; text-transform: none; letter-spacing: 0; }
+.rate-group-table th:first-child { width: 28%; }
+.rate-group-table .rate-price-input { width: 100%; min-width: 0; padding: 10px 8px; border-color: #a78bda; font-size: 0.8125rem; }
+.management-help { margin-top: 20px; font-size: 0.75rem; }
+.seasonal-rates-page .seasonal-rates-table { min-width: 560px; }
+.seasonal-rates-table .rate-price-input { width: min(100%,180px); border-color: #a78bda; }
+@media (max-width: 1100px) {
+  .rate-groups-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .management-home .management-grid { grid-template-columns: 1fr; }
+  .management-page .hotels-add-form, .management-page .seasonal-settings .rental-form-grid { grid-template-columns: 1fr; }
+  .management-home .management-card { padding: 18px; }
+  .rate-group-card { padding: 14px; }
+  .management-page .rate-group-table th, .management-page .rate-group-table td { padding: 8px 5px; }
+}
+
+.rate-price-control { position: relative; width: 100%; max-width: 180px; }
+.management-page .rate-price-control .rate-price-input { width: 100%; padding-right: 30px; appearance: textfield; -moz-appearance: textfield; }
+.rate-price-control .rate-price-input::-webkit-inner-spin-button, .rate-price-control .rate-price-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.rate-price-steppers { position: absolute; right: 3px; top: 3px; bottom: 3px; display: grid; grid-template-rows: 1fr 1fr; width: 24px; }
+.rate-price-steppers button { display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 3px; color: #7c3aed; }
+.rate-price-steppers button:hover:not(:disabled) { background: #ede9fe; }
+.rate-price-steppers button:disabled { opacity: 0.35; cursor: default; }
+
+.hotels-page .rentals-panel > .rentals-panel-heading { padding-bottom: 28px; }
+
+/* Articoli dismessi: elenchi compatti e dettagli consultabili senza modifiche. */
+.retired-items-page > .rentals-panel { border-color: #ddd6fe; border-radius: 12px; box-shadow: none; }
+.retired-items-page .rentals-panel-heading h2 { color: #7c3aed; font-size: 1rem; }
+.retired-items-page .rentals-table { font-size: 0.8125rem; }
+.retired-items-page .rental-primary { font-size: 0.875rem; }
+.retired-items-page .rental-secondary { font-size: 0.75rem; }
+.retired-item-actions { gap: 8px; }
+.retired-item-actions > .customer-delete-button { margin-left: 8px; border-left: 1px solid #e2e8f0; border-radius: 0 8px 8px 0; }
+.retired-items-page .sale-dialog { border-radius: 14px; background: #fff; }
+.retired-items-page .sale-dialog-header { background: #fff; border-bottom-color: #ddd6fe; }
+.retired-items-page .sale-dialog-eyebrow { text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
+.retired-items-page .sale-detail-section h3 { color: #7c3aed; font-size: 0.9375rem; }
+.retired-items-page .sale-details-grid dt { font-size: 0.75rem; }
+.retired-items-page .sale-details-grid dd { font-size: 0.875rem; }
+.sale-dialog.retired-unit-dialog, .sale-dialog.retired-sale-dialog { width: min(960px,calc(100vw - 32px)); }
+.retired-items-page .sale-dialog-footer { border-top-color: #ddd6fe; }
+
+/* Stile condiviso delle schede di magazzino. */
+.sale-stock-page .sale-inventory-table .sales-row-actions { gap: 16px; }
+.sale-stock-dialog .sale-stock-notes { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9375rem; line-height: 1.6; }
+.sale-dialog.inventory-stock-dialog { width: min(920px, calc(100vw - 32px)); border-radius: 14px; background: #fff; }
+.inventory-stock-dialog > .sale-dialog-header { align-items: center; padding: 22px 28px; background: #fff; border-bottom-color: #ddd6fe; }
+.inventory-stock-dialog > .sale-dialog-header .sale-dialog-eyebrow { margin-bottom: 6px; text-transform: none; letter-spacing: 0; font-size: 0.75rem; }
+.inventory-stock-dialog > .sale-dialog-header .page-description { margin-bottom: 0; }
+.inventory-stock-dialog > .sale-dialog-body { padding: 24px 28px; }
+.inventory-stock-dialog > .sale-dialog-body > .sale-detail-section + .sale-detail-section { margin-top: 22px; padding-top: 22px; border-top-color: #ddd6fe; }
+.inventory-stock-dialog .sale-detail-section h3, .inventory-stock-dialog .inventory-tariff-section > summary { color: #7c3aed; font-size: 0.9375rem; }
+.inventory-stock-dialog .sale-details-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 24px; }
+.inventory-stock-dialog .sale-details-grid dt { font-size: 0.75rem; }
+.inventory-stock-dialog .sale-details-grid dd { margin-top: 4px; font-size: 0.9375rem; }
+.inventory-stock-dialog .inventory-detail-codes { gap: 0 28px; }
+.inventory-stock-dialog .inventory-detail-codes li { min-width: 0; padding: 12px 0; border: 0; border-bottom: 1px solid #ede9fe; border-radius: 0; background: transparent; color: #172033; }
+.inventory-stock-dialog .inventory-detail-codes li > svg { display: none; }
+.inventory-stock-dialog .inventory-detail-codes .unit-code { min-width: 0; overflow-wrap: anywhere; font-size: 0.9375rem; }
+.inventory-stock-dialog .inventory-detail-codes .sales-row-actions { flex-shrink: 0; gap: 16px; margin-left: 10px; }
+.inventory-stock-dialog .inventory-detail-codes .inventory-transfer-button { flex: none; margin-top: 0; }
+.general-inventory-stock-dialog .general-location-section { border-top-color: #ddd6fe; }
+.general-sale-stock-dialog .general-sale-stock-table { min-width: 0; table-layout: fixed; }
+.general-sale-stock-dialog .general-sale-stock-table th { background: #fff; color: #64748b; font-size: 0.75rem; }
+.general-sale-stock-dialog .general-sale-stock-table td { vertical-align: top; font-size: 0.9375rem; }
+.general-sale-stock-dialog .general-sale-stock-table th, .general-sale-stock-dialog .general-sale-stock-table td { padding: 12px 8px; border-bottom-color: #ede9fe; }
+.general-sale-stock-dialog .general-sale-stock-notes { margin-top: 8px; font-size: 0.8125rem; }
+.general-sale-stock-dialog .general-sale-stock-notes summary { color: #7c3aed; cursor: pointer; }
+.general-sale-stock-dialog .general-sale-stock-notes p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+@media (max-width: 479px) {
+  .general-sale-stock-dialog .general-sale-stock-table { min-width: 380px; }
+}
+.general-inventory-stock-dialog .inventory-detail-codes li { flex-wrap: wrap; }
+.general-inventory-stock-dialog .general-unit-description { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; flex-basis: 100%; color: #64748b; font-size: 0.75rem; }
+.general-inventory-stock-dialog .general-unit-description .rental-secondary { margin: 0; }
+.inventory-stock-dialog > .sale-dialog-footer { padding: 16px 28px; border-top-color: #ddd6fe; }
+.rental-stock-unit-dialog .sale-detail-section:nth-child(2) .sale-details-grid > div:nth-child(-n+3) dd { color: #6d28d9; font-size: 1.5rem; font-weight: 600; }
+.rental-stock-unit-dialog .sale-detail-section:nth-child(2) .sale-details-grid > div:last-child { grid-column: 1 / -1; }
+@media (max-width: 700px) {
+  .inventory-stock-dialog .sale-details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .inventory-stock-dialog .inventory-detail-codes { grid-template-columns: 1fr; }
+}
+@media (max-width: 479px) {
+  .inventory-stock-dialog > .sale-dialog-header, .inventory-stock-dialog > .sale-dialog-body, .inventory-stock-dialog > .sale-dialog-footer { padding: 18px; }
+  .inventory-stock-dialog .sale-details-grid { grid-template-columns: 1fr; }
 }

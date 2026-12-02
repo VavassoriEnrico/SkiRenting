@@ -15,9 +15,9 @@ export type RentalUnitDetails = {
   statistics: { rental_count: number; repair_count: number; rentals_since_last_repair: number; last_repair_at: string | null };
 };
 
-export function RentalUnitDialog({ item, token, source, destinations, onClose, onTransferred, directTransfer = false, readOnly = false, retiredAt }: {
+export function RentalUnitDialog({ item, token, source, destinations, onClose, onTransferred, directTransfer = false, readOnly = false, retiredAt, className = '' }: {
   item: RentalItem; token: string; source: Location; destinations: Location[];
-  directTransfer?: boolean; readOnly?: boolean; retiredAt?: string | null; onClose: () => void; onTransferred: (result: TransferResult, name: string) => void;
+  directTransfer?: boolean; readOnly?: boolean; retiredAt?: string | null; className?: string; onClose: () => void; onTransferred: (result: TransferResult, name: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<RentalUnitDetails | null>(null);
@@ -53,7 +53,7 @@ export function RentalUnitDialog({ item, token, source, destinations, onClose, o
   }
   const current = data?.item || item;
   const statistics = data?.statistics;
-  return <dialog ref={dialog} className="sale-dialog" aria-label={`Scheda esemplare ${item.code}`}
+  return <dialog ref={dialog} className={`sale-dialog ${className}${readOnly?' retired-unit-dialog':''}`} aria-label={`Scheda esemplare ${item.code}`}
     onClose={event => { event.stopPropagation(); if (!busy) onClose(); }}
     onCancel={event => { event.stopPropagation(); if (busy) event.preventDefault(); else onClose(); }}
     onClick={event => {

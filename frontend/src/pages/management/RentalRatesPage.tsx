@@ -1,5 +1,6 @@
+import { RatePriceInput } from './RatePriceInput';
 import { ArrowLeft, Coins, Save } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider';
@@ -75,7 +76,7 @@ function RentalRatesList({ token }: { token: string }) {
     }
   }
 
-  return <div className="dashboard-page">
+  return <div className="dashboard-page management-page daily-rates-page">
     <div className="dashboard-heading"><div><div className="page-heading"><span className="heading-icon"><Coins size={21} aria-hidden="true" /></span><h1>Tariffe</h1></div><p className="page-description">Listino noleggio condiviso tra le sedi, diviso per tipo di materiale.</p></div><Link className="sales-button" to="/management"><ArrowLeft size={16} aria-hidden="true" />Gestione</Link></div>
     <p className="rental-inventory-notice">Tutti gli importi sono in €/giorno per la durata indicata. La tariffa 7+ si applica a ogni giorno dei noleggi di almeno sette giorni. Un campo vuoto indica una tariffa da configurare.</p>
     {success && <p className="rental-equipment-message" role="status">{success}</p>}
@@ -84,25 +85,28 @@ function RentalRatesList({ token }: { token: string }) {
       <section className="inventory-categories" aria-labelledby="rates-categories-title"><h2 id="rates-categories-title">Tipo di materiale</h2><div className="category-filters" role="group" aria-label="Tipo di materiale">
         {categories.map((entry) => <button className={`category-filter${entry.id === currentCategory?.id ? ' is-selected' : ''}`} type="button" key={entry.id} disabled={!!savingId} aria-pressed={entry.id === currentCategory?.id} onClick={() => { setCategory(entry.id); setSuccess(''); }}>{entry.name}<span>{data.rates.filter((rate) => rate.group.category.id === entry.id).length}</span></button>)}
       </div></section>
-      <section className="rentals-panel" aria-labelledby="rates-list-title"><div className="rentals-panel-heading"><h2 id="rates-list-title">{currentCategory?.name || 'Tariffe'}</h2><span className="rentals-count">{rows.length} gruppi</span></div>
-        <div className="rentals-table-scroll" role="region" aria-label="Prezzi giornalieri per gruppo" tabIndex={0}><table className="rentals-table rates-table"><caption className="sr-only">Prezzo giornaliero per gruppo e durata del noleggio</caption><thead><tr><th scope="col">Gruppo</th>{showPack&&<th scope="col">Formula</th>}{rateColumns.map((column) => <th key={column.key} scope="col">{column.label}<span className="rental-secondary">€/giorno</span></th>)}<th scope="col">Salva</th></tr></thead><tbody>
-          {rows.map((rate) => {
-            const draft = drafts[rate.id];
-            const prices = pricesFromDraft(draft,showPack);
-            const columns = showPack?[...rateColumns,...packRateColumns]:rateColumns;
-            const dirty = columns.some(({ key }) => prices[key] !== (rate[key]??null));
-            const configured = columns.filter(({ key }) => rate[key] != null).length;
-            const formulas = showPack?[{label:'Singolo',columns:rateColumns},{label:'Pack',columns:packRateColumns}]:[{label:'Singolo',columns:rateColumns}];
-            return <Fragment key={rate.id}><tr className="rate-group-divider" aria-hidden="true"><td colSpan={showPack?10:9}><div /></td></tr>{formulas.map((formula,index)=><tr key={formula.label} className={index===0?'rate-group-start':'rate-pack-row'}>
-              {index===0&&<th scope="rowgroup" rowSpan={formulas.length}><span className="rental-primary">{rate.group.name}</span><span className="rental-secondary">{configured}/{columns.length} tariffe configurate</span></th>}
-              {showPack&&<th scope="row" className="rate-formula">{formula.label}</th>}
-              {formula.columns.map((column) => <td key={column.key}><label className="sr-only" htmlFor={`${rate.id}-${column.key}`}>{rate.group.name} · {formula.label==='Pack'?'Pack · ':''}{column.label} (€/giorno)</label><input className="rate-price-input" id={`${rate.id}-${column.key}`} form={`rate-form-${rate.id}`} type="number" min="0" max="9999999999.99" step="0.01" placeholder="Da configurare" value={draft[column.key]} disabled={!!savingId} onChange={(event) => changePrice(rate.id, column.key, event.target.value)} /></td>)}
-              {index===0&&<td rowSpan={formulas.length}><form id={`rate-form-${rate.id}`} onSubmit={(event) => { event.preventDefault(); void save(rate); }}><button className="sales-button" type="submit" disabled={!!savingId || !dirty} aria-label={`Salva tariffe ${rate.group.name}`}><Save size={15} aria-hidden="true" />{savingId === rate.id ? 'Salvataggio…' : 'Salva'}</button></form></td>}
-            </tr>)}</Fragment>;
+      <section className="rates-category-list" aria-labelledby="rates-list-title"><div className="rentals-panel-heading"><h2 id="rates-list-title">{currentCategory?.name||'Tariffe'}</h2><span className="rentals-count">{rows.length} gruppi</span></div>
+        <div className="rate-groups-grid">
+          {rows.map(rate=>{
+            const draft=drafts[rate.id];
+            const prices=pricesFromDraft(draft,showPack);
+            const columns=showPack?[...rateColumns,...packRateColumns]:rateColumns;
+            const dirty=columns.some(({key})=>prices[key] !== (rate[key]??null));
+            const configured=columns.filter(({key})=>rate[key]!=null).length;
+            return <form key={rate.id} id={`rate-form-${rate.id}`} className="rate-group-card" aria-label={`Tariffe ${rate.group.name}`} onSubmit={event=>{event.preventDefault();void save(rate);}}>
+              <div className="rate-group-heading"><div><h3>{rate.group.name}</h3><p>{configured}/{columns.length} tariffe configurate{dirty&&<span className="rate-unsaved"> · Modifiche da salvare</span>}</p></div><button className="sales-button sales-button-primary" type="submit" disabled={!!savingId||!dirty} aria-label={`Salva tariffe ${rate.group.name}`}><Save size={15} aria-hidden="true"/>{savingId===rate.id?'Salvataggio…':'Salva'}</button></div>
+              <table className="rentals-table rate-group-table"><caption className="sr-only">Prezzi al giorno di {rate.group.name}, per durata e formula</caption><thead><tr><th scope="col">Durata</th><th scope="col">Singolo<span className="rental-secondary">€/giorno</span></th>{showPack&&<th scope="col">Pack<span className="rental-secondary">€/giorno</span></th>}</tr></thead><tbody>
+                {rateColumns.map((column,index)=>{
+                  const packColumn=packRateColumns[index];
+                  return <tr key={column.key}><th scope="row">{column.label}</th><td><RatePriceInput id={`${rate.id}-${column.key}`} label={`${rate.group.name} · ${column.label} (€/giorno)`} value={draft[column.key]} disabled={!!savingId} onChange={value=>changePrice(rate.id,column.key,value)}/></td>
+                  {showPack&&packColumn&&<td><RatePriceInput id={`${rate.id}-${packColumn.key}`} label={`${rate.group.name} · Pack · ${packColumn.label} (€/giorno)`} value={draft[packColumn.key]} disabled={!!savingId} onChange={value=>changePrice(rate.id,packColumn.key,value)}/></td>}</tr>;
+                })}
+              </tbody></table>
+            </form>;
           })}
-          {rows.length === 0 && <tr><td colSpan={showPack?10:9}><div className="rentals-empty">Nessun gruppo tariffario per questo tipo di materiale.</div></td></tr>}
-        </tbody></table></div>
-        <p className="rentals-panel-footer">Per sci e snowboard imposta il prezzo al giorno del singolo e del pack con scarponi compatibili. Salva ogni gruppo dopo le modifiche. Il gruppo Bastoncini generici imposta il prezzo del codice 1 noleggiato da solo; con gli sci è gratuito. I prezzi confermati nei noleggi restano nello storico.</p>
+        </div>
+        {rows.length===0&&<p className="rentals-empty">Nessun gruppo tariffario per questo tipo di materiale.</p>}
+        <p className="rental-form-hint management-help">Per sci e snowboard il pack comprende gli scarponi compatibili. I bastoncini con gli sci sono gratuiti; da soli seguono la tariffa del gruppo Bastoncini generici. Salva ogni gruppo dopo le modifiche.</p>
       </section>
     </>}
   </div>;

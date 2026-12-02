@@ -120,3 +120,20 @@ it('saves independent single and pack daily tiers for ski and snowboard only',as
   }),expect.any(AbortSignal));
   expect((screen.getByRole('button',{name:'Salva tariffe RACE'}) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('changes prices by one euro with arrows while preserving manually entered cents',async()=>{
+  await open();
+  const label='RACE · 1 giorno (€/giorno)';
+  change(label,'19.50');
+  fireEvent.click(screen.getByRole('button',{name:`Aumenta di 1 € · ${label}`}));
+  expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('20.50');
+  fireEvent.keyDown(screen.getByLabelText(label),{key:'ArrowDown'});
+  expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('19.50');
+  const pack='RACE · Pack · 1 giorno (€/giorno)';
+  change(pack,'25.75');
+  fireEvent.click(screen.getByRole('button',{name:`Aumenta di 1 € · ${pack}`}));
+  expect((screen.getByLabelText(pack) as HTMLInputElement).value).toBe('26.75');
+  fireEvent.click(screen.getByRole('button',{name:'Salva tariffe RACE'}));
+  await screen.findByText('Tariffe di RACE salvate.');
+  expect(mocks.patch).toHaveBeenCalledWith('/rental-rates/rate-one','token',expect.objectContaining({daily_price_1_day:19.5,pack_price_1_day:26.75}),expect.any(AbortSignal));
+});

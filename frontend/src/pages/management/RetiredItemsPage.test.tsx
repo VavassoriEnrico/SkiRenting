@@ -75,12 +75,13 @@ it('shows an error and permits retry without presenting a fake empty inventory',
 });
 
 it('paginates individual retired units', async () => {
-  mocks.get.mockResolvedValue({ ...inventory, items: Array.from({ length: 31 }, (_, index) => ({ ...inventory.items[0], id: `unit-${index}`, code: `ITEM${index + 1}` })) });
+  mocks.get.mockResolvedValue({ ...inventory, items: Array.from({ length: 11 }, (_, index) => ({ ...inventory.items[0], id: `unit-${index}`, code: `ITEM${index + 1}` })) });
   render(<RetiredItemsPage />);
   await screen.findByText('ITEM1');
-  expect(screen.queryByText('ITEM31')).toBeNull();
+  expect(screen.getAllByRole('rowheader')).toHaveLength(10);
+  expect(screen.queryByText('ITEM11')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Successivi' }));
-  expect(screen.getByText('ITEM31')).toBeTruthy();
+  expect(screen.getByText('ITEM11')).toBeTruthy();
 });
 
 
@@ -141,4 +142,20 @@ it.each(['reactivate','hide'])('shows sales separately and performs confirmed %s
     expect(mocks.remove).toHaveBeenCalledWith('/locations/site-b/retired-inventory/sale/stock','token',expect.any(AbortSignal));
   }
   expect(screen.queryByText('Redster')).toBeNull();
+});
+
+it('shows ten retired sale rows per page and searches the full list',async()=>{
+  const items=Array.from({length:11},(_,index)=>({id:`stock-${index+1}`,variant:{...item.variant,model:`Modello${index+1}`},location:locations[0],quantity:2,price:199.9,notes:null,deleted_at:'2026-12-01T10:00:00Z'}));
+  mocks.get.mockImplementation((path:string)=>Promise.resolve(path==='/retired-sale-inventory'?{categories:[category],locations,items}:inventory));
+  render(<RetiredItemsPage/>);await screen.findByText('SKI001');
+  fireEvent.click(screen.getByRole('button',{name:'Vendita'}));
+  await screen.findByText('Modello1');
+  expect(screen.getAllByRole('rowheader')).toHaveLength(10);
+  expect(screen.queryByText('Modello11')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Successivi'}));
+  expect(screen.getByText('Modello11')).toBeTruthy();expect(screen.queryByText('Modello1')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'Modello11'}});
+  expect(screen.getAllByRole('rowheader')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button',{name:'Azzera filtri'}));
+  expect(screen.getByText('Modello1')).toBeTruthy();expect(screen.getAllByRole('rowheader')).toHaveLength(10);
 });

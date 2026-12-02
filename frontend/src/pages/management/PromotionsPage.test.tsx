@@ -18,6 +18,7 @@ afterEach(cleanup);
 async function open() {
   render(<MemoryRouter><PromotionsPage /></MemoryRouter>);
   await screen.findByText('Nessuna promozione configurata.');
+  fireEvent.click(screen.getByText('Nuova promozione',{selector:'h2'}));
 }
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -110,4 +111,18 @@ it('requires a complete ordered period before saving', async () => {
   change('Al','2026-12-20');
   expect(button.disabled).toBe(false);
   expect(mocks.post).not.toHaveBeenCalled();
+});
+
+it('shows five promotions per page and handles removing the final row',async()=>{
+  mocks.get.mockResolvedValue(Array.from({length:6},(_,index)=>({...datePromotion,id:String(index),name:`Promo ${index}`})));
+  render(<MemoryRouter><PromotionsPage/></MemoryRouter>);
+  await screen.findByText('Promo 0');
+  expect(screen.getAllByRole('rowheader')).toHaveLength(5);
+  expect(screen.queryByText('Promo 5')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Successivi'}));
+  expect(screen.getByText('Promo 5')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:/Rimuovi promozione Promo 5/}));
+  await screen.findByText('Promozione rimossa.');
+  expect(screen.getByText('Promo 0')).toBeTruthy();
+  expect(screen.getAllByRole('rowheader')).toHaveLength(5);
 });

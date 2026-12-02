@@ -52,12 +52,26 @@ function GeneralInventoryContent({token,mode}:{token:string;mode:'rental'|'sale'
     setSelected(current=>current?{...current,stocks:current.stocks?.filter(stock=>stock.id!==id)}:null);
     setNotice('Articolo rimosso dal magazzino vendite della sede.');
   }
+  function onArchived(ids: string[]) {
+    const removed = new Set(ids);
+    setData(current => {
+      if (!current || isSale) return current;
+      const inventory = current as GeneralInventory;
+      const archived = inventory.items.filter(item => removed.has(item.id));
+      return {...inventory, items: inventory.items.filter(item => !removed.has(item.id)),
+        summary: inventory.summary ? {...inventory.summary,
+          currently_rented: inventory.summary.currently_rented - archived.filter(item => item.is_currently_rented).length,
+          currently_in_repair: inventory.summary.currently_in_repair - archived.filter(item => item.status === 'maintenance' || item.open_repair).length,
+        } : undefined};
+    });
+    setSelected(current => current ? {...current, units: current.units.filter(item => !removed.has(item.id))} : null);
+    setNotice('Articolo spostato negli articoli dismessi.');
+  }
   const rows=useMemo(()=>isSale
     ?groupSaleStock((data as GeneralSaleInventory|null)?.items||[])
     :groupGeneralItems((data as GeneralInventory|null)?.items||[]),[data,isSale]);
   const categories=useMemo(()=>sortRentalCategories(data?.categories||[]),[data]);
   const currentCategory=categories.find(entry=>entry.id===category)||categories[0];
-  const summary=isSale?null:(data as GeneralInventory|null)?.summary;
   const totalQuantity=rows.reduce((total,row)=>total+rowQuantity(row),0);
   const terms=query.trim().toLocaleLowerCase('it-IT').split(/\s+/);
   const filtered=rows.filter(row=>{
@@ -69,11 +83,6 @@ function GeneralInventoryContent({token,mode}:{token:string;mode:'rental'|'sale'
   return <div className="dashboard-page inventory-page">
     <div className="dashboard-heading"><div><div className="page-heading"><span className="heading-icon"><Boxes size={21} aria-hidden="true" /></span><h1>{title}</h1></div><p className="page-description">Il materiale {isSale?'in vendita':'da noleggio'} di tutte le sedi autorizzate, aggregato per marca, modello, misura, anno e caratteristiche. Apri una riga per vedere {isSale?'quantità e prezzi':'i codici dei singoli esemplari'} divisi per sede.</p></div></div>
     {notice&&<p className="rental-inventory-notice" role="status">{notice}</p>}
-    {data&&!isSale&&<section className="stats-section tone-indigo rentals-summary" aria-label="Riepilogo magazzino generale noleggi"><div className="stats-grid">
-      <StatCard label="Articoli totali" value={String(data.items.length)} detail="Esemplari registrati nelle sedi autorizzate" icon={Boxes} />
-      <StatCard label="Attualmente noleggiati" value={summary?String(summary.currently_rented):'—'} detail="In corso oggi o ancora da riconsegnare" icon={CalendarDays} />
-      <StatCard label="Attualmente in riparazione" value={summary?String(summary.currently_in_repair):'—'} detail="Esemplari in manutenzione o con intervento aperto" icon={Wrench} />
-    </div></section>}
     {data&&!isSale&&<section className="inventory-sites" aria-label="Articoli per sede">
       {data.locations.map(location=>{
         const items=(data as GeneralInventory).items.filter(item=>item.location.id===location.id);
@@ -98,6 +107,6 @@ function GeneralInventoryContent({token,mode}:{token:string;mode:'rental'|'sale'
       <div className="rentals-filters"><div className="rental-search"><Search size={17} aria-hidden="true" /><label className="sr-only" htmlFor="general-inventory-search">{isSale?'Cerca marca, modello, misura, anno o sede':'Cerca marca, modello, misura, anno o codice'}</label><input id="general-inventory-search" type="search" placeholder={isSale?'Marca, modello, misura, anno o sede…':'Marca, modello, misura, anno, codice o sede…'} value={query} onChange={event=>{setQuery(event.target.value);setPage(0);}} /></div>{isSale&&<label className="period-select"><span className="sr-only">Categoria materiale</span><select value={category} onChange={event=>{setCategory(event.target.value);setPage(0);}}><option value="">Tutte le categorie</option>{data?.categories.map(entry=><option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>}<label className="general-inventory-sort"><span>Ordina per</span><select value={sortField} onChange={event=>{setSortField(event.target.value as GeneralSortField);setPage(0);}}>{Object.entries(sortOptions).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label className="period-select"><span className="sr-only">Direzione ordinamento</span><select value={sortDirection} onChange={event=>{setSortDirection(event.target.value as SortDirection);setPage(0);}}><option value="asc">Crescente ↑</option><option value="desc">Decrescente ↓</option></select></label>{(query||(isSale&&category))&&<button className="reset-filters" type="button" onClick={()=>{setQuery('');if(isSale)setCategory('');setPage(0);}}><X size={14} aria-hidden="true" />Azzera filtri</button>}</div>
       {error?<div className="rentals-empty"><p className="auth-error" role="alert">{error}</p><button type="button" onClick={()=>setAttempt(value=>value+1)}>Riprova {lowerTitle}</button></div>:!data?<p className="rentals-empty" role="status">Caricamento {lowerTitle}…</p>:<><div className="rentals-table-scroll" role="region" aria-label={`${title} aggregato`} tabIndex={0}><table className="rentals-table"><caption className="sr-only">Quantità complessive per caratteristiche del materiale nelle sedi autorizzate</caption><thead><tr><th scope="col">Categoria</th><th scope="col">Marca</th><th scope="col">Modello</th><th scope="col">Misura / taglia</th><th scope="col">Anno</th><th scope="col">Quantità</th>{isSale&&<th scope="col">Prezzo unitario</th>}<th scope="col">Esemplari</th></tr></thead><tbody>{sorted.slice(currentPage*30,(currentPage+1)*30).map(row=><tr key={row.id} className="inventory-clickable-row" onClick={event=>{if(!(event.target as HTMLElement).closest('button'))setSelected(row);}}><td>{row.variant.category.name}</td><td>{row.variant.brand}</td><th scope="row">{row.variant.model}</th><td>{sizeLabel(row.variant)}</td><td>{row.variant.year??'—'}</td><td>{rowQuantity(row)}</td>{isSale&&<td>{rowSalePrice(row)}</td>}<td><button className="icon-button" type="button" aria-label={`Apri esemplari ${row.variant.brand} ${row.variant.model} ${sizeLabel(row.variant)} ${row.variant.year??''}`} aria-haspopup="dialog" onClick={()=>setSelected(row)}><Eye size={17} aria-hidden="true" /></button>{isSale&&<button className="icon-button customer-delete-button" type="button" aria-label={`Elimina articolo ${row.variant.brand} ${row.variant.model} per sede`} onClick={()=>setSelected(row)}><Trash2 size={17} aria-hidden="true"/></button>}</td></tr>)}{filtered.length===0&&<tr><td colSpan={isSale?8:7}><div className="rentals-empty"><h3>{data.items.length?'Nessun materiale corrisponde ai filtri':'Nessun materiale registrato nelle sedi autorizzate'}</h3></div></td></tr>}</tbody></table></div>{filtered.length>30&&<div className="rental-equipment-pagination history-pagination"><span>{currentPage*30+1}–{Math.min((currentPage+1)*30,filtered.length)} di {filtered.length}</span><div><button className="sales-button" type="button" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Precedenti</button><button className="sales-button" type="button" disabled={(currentPage+1)*30>=filtered.length} onClick={()=>setPage(currentPage+1)}>Successivi</button></div></div>}</>}
     </section>
-    {selected&&data&&<GeneralInventoryDialog onDeleted={onDeleted} token={token} onTransferred={onTransferred} mode={mode} row={selected} locations={data.locations} onClose={()=>setSelected(null)}/>}
+    {selected&&data&&<GeneralInventoryDialog onArchived={onArchived} onDeleted={onDeleted} token={token} onTransferred={onTransferred} mode={mode} row={selected} locations={data.locations} onClose={()=>setSelected(null)}/>}
   </div>;
 }

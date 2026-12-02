@@ -7,7 +7,7 @@ import type { RentalRate, RentalRateList } from '../management/rental-rates';
 
 const currency = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 
-export function RentalInventoryRates({ token, groupId, groupName }: { token: string; groupId: string; groupName: string }) {
+export function RentalInventoryRates({ token, groupId, groupName, title = 'Tariffa' }: { token: string; groupId: string; groupName: string; title?: string }) {
   const [requested, setRequested] = useState(false);
   const [rate, setRate] = useState<RentalRate | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,7 +37,7 @@ export function RentalInventoryRates({ token, groupId, groupName }: { token: str
   return <details className="sale-detail-section inventory-tariff-section" onToggle={event => {
     if (event.currentTarget.open) setRequested(true);
   }}>
-    <summary>Tariffa<ChevronDown size={18} aria-hidden="true" /></summary>
+    <summary>{title}<ChevronDown size={18} aria-hidden="true" /></summary>
     <div className="inventory-tariff-body">
       <p className="rental-form-hint">Gruppo: {groupName} · Prezzi al giorno in base alla durata del noleggio.</p>
       {loading ? <p role="status">Caricamento tariffe…</p> : error ? <div><p className="auth-error" role="alert">{error}</p><button className="sales-button" type="button" onClick={() => setAttempt(value => value + 1)}>Riprova tariffe</button></div> : <>

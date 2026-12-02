@@ -13,14 +13,14 @@ export type InventoryDetails = {
   units?: { code: string; description?: string; action?: ReactNode }[];
 };
 
-export function InventoryDetailsDialog({ details, onClose, children, tariffSection, busy = false }: { details: InventoryDetails; onClose: () => void; children?: ReactNode; tariffSection?: ReactNode; busy?: boolean }) {
+export function InventoryDetailsDialog({ details, onClose, children, tariffSection, busy = false, className='' }: { details: InventoryDetails; onClose: () => void; children?: ReactNode; tariffSection?: ReactNode; busy?: boolean; className?:string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { dialogRef.current?.showModal(); }, []);
   const units: NonNullable<InventoryDetails['units']> = details.units || details.codes.map((code) => ({ code, description: '' }));
 
   return (
-    <dialog ref={dialogRef} className="sale-dialog" aria-labelledby="inventory-dialog-title" onClose={() => { if (!busy) onClose(); }} onCancel={(event) => { if (busy) event.preventDefault(); else onClose(); }} onClick={(event) => {
+    <dialog ref={dialogRef} className={`sale-dialog ${className}`} aria-labelledby="inventory-dialog-title" onClose={() => { if (!busy) onClose(); }} onCancel={(event) => { if (busy) event.preventDefault(); else onClose(); }} onClick={(event) => {
       if (busy) return;
       if (event.target !== event.currentTarget) return;
       const rect = event.currentTarget.getBoundingClientRect();

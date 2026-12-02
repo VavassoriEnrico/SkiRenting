@@ -23,6 +23,7 @@ afterEach(cleanup);
 async function open() {
   const view = render(<MemoryRouter><HotelsPage /></MemoryRouter>);
   await screen.findByRole('button', { name: 'Rimuovi Albergo Test' });
+  fireEvent.click(screen.getByText('Nuovo albergo',{selector:'summary'}));
   return view;
 }
 
@@ -127,4 +128,19 @@ describe('Management Hotels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Riprova' }));
     await screen.findByText(/Nessun albergo presente/);
   });
+});
+
+it('shows five hotels per page, omits refresh and returns to the first page after deleting the last row',async()=>{
+  mocks.get.mockResolvedValue(Array.from({length:6},(_,index)=>({...hotel,id:String(index),name:`Hotel ${index}`})));
+  render(<MemoryRouter><HotelsPage/></MemoryRouter>);
+  await screen.findByText('Hotel 0');
+  expect(screen.getAllByRole('rowheader')).toHaveLength(5);
+  expect(screen.queryByRole('button',{name:'Aggiorna elenco'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Successivi'}));
+  expect(screen.getByText('Hotel 5')).toBeTruthy();expect(screen.queryByText('Hotel 0')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Rimuovi Hotel 5'}));
+  fireEvent.click(screen.getByRole('button',{name:'Rimuovi albergo'}));
+  await screen.findByText('Hotel 5 rimosso dall’elenco.');
+  expect(screen.getByText('Hotel 0')).toBeTruthy();
+  expect(screen.getAllByRole('rowheader')).toHaveLength(5);
 });

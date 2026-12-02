@@ -426,3 +426,21 @@ schermi piccoli. Rimangono validazione quantità/prezzi, aggiornamento recapiti,
 ritentativo della stessa vendita dopo esito incerto e scheda conferma con PDF.
 Verificati 38 test frontend (inclusi i form noleggio condivisi) e build. Nessuna
 query Supabase aggiuntiva.
+
+Gestione — 2 dicembre 2026: card riordinate in Listini e convenzioni / Documenti
+e archivio, stile uniforme e form di creazione alberghi/promozioni richiudibili.
+Tariffe giornaliere in schede per gruppo, con durata e prezzi singolo/pack
+affiancati, segnalazione delle modifiche e salvataggio per gruppo. Anche il
+listino stagionale mantiene singolo e pack affiancati. Le frecce dei prezzi
+modificano l'importo di un euro, preservando i centesimi e l'inserimento manuale.
+Alberghi e promozioni da cinque righe per pagina; rimosso Aggiorna elenco dagli
+alberghi. Controllato il ritorno alla pagina precedente eliminando l'ultima riga.
+Verificati 32 test frontend e build; nessuna query Supabase aggiuntiva.
+
+Articoli dismessi — 2 dicembre 2026: viste Noleggio/Vendita mantenute sempre
+accessibili, pagine da 10 righe, marca e modello raggruppati, azioni Riattiva e
+cestino distinte. Schede con caratteri più leggibili e titoli violetti; conservati
+conteggi storici degli esemplari, conferme e riattivazione nelle sedi originali.
+Verificati 28 test frontend e build, incluse le viste magazzino condivise. Nessuna
+query Supabase aggiuntiva. Prossimo intervento: magazzini, secondo le indicazioni
+dell'utente ancora da fornire.

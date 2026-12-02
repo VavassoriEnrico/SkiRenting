@@ -50,7 +50,7 @@ function SaleInventory({ token, locationId, locationName }: { token: string; loc
     setNotice(`Arrivo registrato: ${arrival.quantity_added} ${arrival.quantity_added === 1 ? 'pezzo aggiunto' : 'pezzi aggiunti'}. Giacenza della variante: ${arrival.quantity}.`);
     setAttempt(value => value + 1);
   }
-  return <div className="dashboard-page inventory-page">
+  return <div className="dashboard-page inventory-page sale-stock-page">
     <div className="dashboard-heading"><div><div className="page-heading"><span className="heading-icon"><ShoppingBag size={21} aria-hidden="true" /></span><h1>Magazzino vendite</h1></div><p className="page-description">Il materiale in vendita a {locationName}, suddiviso per tipo, modello e misura.</p></div><button type="button" className="sales-button sales-button-primary" onClick={() => setAdding(true)}><PackagePlus size={17} aria-hidden="true" />Registra arrivo</button></div>
     {notice && <p className="customer-action-notice" role="status">{notice}</p>}
     {error ? <div className="rentals-empty"><p className="auth-error" role="alert">{error}</p><button type="button" className="sales-button" onClick={() => setAttempt(value => value + 1)}>Riprova</button></div> : !data ? <p role="status">Caricamento magazzino vendite…</p> : <>
@@ -69,9 +69,16 @@ function SaleInventory({ token, locationId, locationName }: { token: string; loc
         <p className="rentals-panel-footer">Quantità raggruppate per modello e caratteristiche. I prezzi sono unitari.</p>
       </section>
     </>}
-    {selectedItem && <InventoryDetailsDialog key={selectedItem.id} onClose={() => setSelectedItem(null)} details={{ title: `${selectedItem.variant.brand} ${selectedItem.variant.model}`, category: selectedItem.variant.category.name, warehouse: `Magazzino vendite · ${locationName}`, demo: false,
-      fields: [{ label: 'Categoria', value: selectedItem.variant.sale_details?.category_label || '—' }, ...variantFields(selectedItem.variant).filter(field => selectedItem.variant.category.code !== 'avalanche' || field.label !== 'Taglia'), { label: 'Quantità', value: selectedItem.quantity }, { label: 'Prezzo di vendita unitario', value: salePrice(selectedItem.price) }, { label: 'Note', value: selectedItem.notes || '—' }], codes: [], codesLabel: '',
-    }} />}
+    {selectedItem && <InventoryDetailsDialog className="inventory-stock-dialog sale-stock-dialog" key={selectedItem.id} onClose={() => setSelectedItem(null)} details={{ title: `${selectedItem.variant.brand} ${selectedItem.variant.model}`, category: selectedItem.variant.category.name, warehouse: `Magazzino vendite · ${locationName}`, demo: false,
+      fields: [{ label: 'Categoria', value: selectedItem.variant.sale_details?.category_label || '—' }, ...variantFields(selectedItem.variant).filter(field => selectedItem.variant.category.code !== 'avalanche' || field.label !== 'Taglia')], codes: [], codesLabel: '',
+    }}>
+      <section className="sale-detail-section"><h3>Prezzo e disponibilità</h3><dl className="sale-details-grid">
+        <div><dt>Quantità</dt><dd>{selectedItem.quantity}</dd></div>
+        <div><dt>Prezzo di vendita unitario</dt><dd>{salePrice(selectedItem.price)}</dd></div>
+        <div><dt>Sede</dt><dd>{locationName}</dd></div>
+      </dl></section>
+      {selectedItem.notes && <details className="sale-detail-section inventory-tariff-section"><summary>Note</summary><p className="sale-stock-notes">{selectedItem.notes}</p></details>}
+    </InventoryDetailsDialog>}
     {deleting && <DeleteSaleStockDialog item={deleting} token={token} locationId={locationId} locationName={locationName} onClose={() => setDeleting(null)} onDeleted={id => {
       setData(current => current ? { ...current, items: current.items.filter(item => item.id !== id) } : null);
       setSelectedItem(current => current?.id === id ? null : current); setDeleting(null); setNotice('Articolo eliminato dal magazzino della sede.');

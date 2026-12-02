@@ -18,6 +18,10 @@ function HotelsList({ token }: { token: string }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [name, setName] = useState('');
+  const [page,setPage]=useState(0);
+  const pageSize=5;
+  const currentPage=Math.min(page,Math.max(0,Math.ceil((hotels?.length||0)/pageSize)-1));
+  const visible=(hotels||[]).slice(currentPage*pageSize,(currentPage+1)*pageSize);
   const [discount, setDiscount] = useState('0');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -45,7 +49,8 @@ function HotelsList({ token }: { token: string }) {
     try {
       const hotel = await apiPost<Hotel>('/hotels', token, { name: name.trim(), discount: Number(discount) }, controller.signal);
       if (!controller.signal.aborted) {
-        setHotels((current) => [...(current || []).filter((entry) => entry.id !== hotel.id), hotel].sort((a, b) => a.name.localeCompare(b.name, 'it')));
+        const updated=[...hotels.filter(entry=>entry.id!==hotel.id),hotel].sort((a,b)=>a.name.localeCompare(b.name,'it'));
+        setHotels(updated);setPage(Math.floor(updated.findIndex(entry=>entry.id===hotel.id)/pageSize));
         setName(''); setDiscount('0'); setSuccess(`${hotel.name} aggiunto agli alberghi.`);
       }
     } catch (cause) {
@@ -90,20 +95,22 @@ function HotelsList({ token }: { token: string }) {
     }
   }
 
-  return <div className="dashboard-page">
+  return <div className="dashboard-page management-page hotels-page">
     <div className="dashboard-heading"><div><div className="page-heading"><span className="heading-icon"><HotelIcon size={21} aria-hidden="true" /></span><h1>Alberghi</h1></div><p className="page-description">Alberghi disponibili per le prenotazioni di tutte le sedi.</p></div><Link className="sales-button" to="/management"><ArrowLeft size={16} aria-hidden="true" />Gestione</Link></div>
     {success && <p className="rental-inventory-notice" role="status">{success}</p>}
-    <section className="rentals-panel" aria-labelledby="hotels-title"><div className="rentals-panel-heading"><h2 id="hotels-title">Elenco alberghi</h2><button className="sales-button" type="button" disabled={busy} onClick={() => { setError(''); setSuccess(''); setAttempt((value) => value + 1); }}>Aggiorna elenco</button></div>
+    <section className="rentals-panel" aria-labelledby="hotels-title"><div className="rentals-panel-heading"><h2 id="hotels-title">Elenco alberghi</h2><span className="rentals-count">{hotels?.length||0} alberghi</span></div>
+      <details className="management-create"><summary>Nuovo albergo</summary>
       <form className="rental-customer-body rental-form-grid hotels-add-form" onSubmit={create}>
         <label>Nome albergo<input required maxLength={200} value={name} disabled={busy || !hotels} onChange={(event) => setName(event.target.value)} placeholder="Nome del nuovo albergo" /></label>
         <label>Sconto nuovo albergo (%)<input type="number" required min="0" max="100" step="0.01" value={discount} disabled={busy || !hotels} onChange={(event) => setDiscount(event.target.value)} /></label>
         <button className="sales-button sales-button-primary" type="submit" disabled={busy || !hotels || !name.trim() || discount === ''}><Plus size={16} aria-hidden="true" />{busy && !removing && !editingId ? 'Salvataggio…' : 'Aggiungi albergo'}</button>
-      </form>
+      </form></details>
       {error && !removing && <p className="auth-error hotels-error" role="alert">{error}</p>}
       {loadError ? <div className="rentals-empty"><p className="auth-error" role="alert">{loadError}</p><button type="button" onClick={() => setAttempt((value) => value + 1)}>Riprova</button></div> : !hotels ? <div className="rentals-empty" role="status">Caricamento alberghi…</div> : <div className="rentals-table-scroll" role="region" aria-label="Alberghi attivi" tabIndex={0}><table className="rentals-table"><caption className="sr-only">Alberghi selezionabili nei noleggi</caption><thead><tr><th scope="col">Nome</th><th scope="col">Sconto (%)</th><th scope="col">Azioni</th></tr></thead><tbody>
-        {hotels.map((hotel) => <tr key={hotel.id}><th scope="row">{hotel.name}</th><td><HotelDiscountEditor hotel={hotel} busy={busy} saving={editingId === hotel.id} onSave={(value) => void saveDiscount(hotel.id, value)} /></td><td><button className="sales-button" type="button" disabled={busy} aria-label={`Rimuovi ${hotel.name}`} onClick={() => { setError(''); setRemoving(hotel); }}><Trash2 size={16} aria-hidden="true" />Rimuovi</button></td></tr>)}
+        {visible.map((hotel) => <tr key={hotel.id}><th scope="row">{hotel.name}</th><td><HotelDiscountEditor hotel={hotel} busy={busy} saving={editingId === hotel.id} onSave={(value) => void saveDiscount(hotel.id, value)} /></td><td><button className="sales-button" type="button" disabled={busy} aria-label={`Rimuovi ${hotel.name}`} onClick={() => { setError(''); setRemoving(hotel); }}><Trash2 size={16} aria-hidden="true" />Rimuovi</button></td></tr>)}
         {hotels.length === 0 && <tr><td colSpan={3}><div className="rentals-empty">Nessun albergo presente. Aggiungi il primo dall’apposito campo.</div></td></tr>}
       </tbody></table></div>}
+      {hotels&&!loadError&&hotels.length>pageSize&&<div className="rental-equipment-pagination history-pagination"><span>{currentPage*pageSize+1}–{Math.min((currentPage+1)*pageSize,hotels.length)} di {hotels.length}</span><div><button className="sales-button" type="button" disabled={busy||currentPage===0} onClick={()=>setPage(currentPage-1)}>Precedenti</button><button className="sales-button" type="button" disabled={busy||(currentPage+1)*pageSize>=hotels.length} onClick={()=>setPage(currentPage+1)}>Successivi</button></div></div>}
     </section>
     {removing && <RemoveHotelDialog hotel={removing} busy={busy} error={error} onCancel={() => { if (!inFlight.current) { setRemoving(null); setError(''); } }} onConfirm={() => void remove()} />}
   </div>;

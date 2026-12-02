@@ -86,7 +86,7 @@ function RentalInventoryContent({ token, locationId, locationName, locations }: 
     {creating && token && locationId && <NewRentalItemDialog token={token} locationId={locationId} locationName={locationName || ''} initialCategoryId={currentCategory?.id} onClose={() => setCreating(false)} onCreated={(item) => {
       setCreating(false); setCategory(item.category_id); resetFilters(); setSuccess(item.created_count && item.created_count > 1 ? `${item.created_count} esemplari salvati nel magazzino di ${locationName}.` : `Articolo ${item.code} salvato nel magazzino di ${locationName}.`); setAttempt((value) => value + 1);
     }} />}
-    {selected && <InventoryDetailsDialog tariffSection={token && <RentalInventoryRates key={`${selected.group.id}:${token}`} token={token} groupId={selected.group.id} groupName={selected.group.name} />} busy={Boolean(viewed || deleting)} onClose={() => { setSelected(null); setViewed(null); }} details={{
+    {selected && <InventoryDetailsDialog className="inventory-stock-dialog" tariffSection={token && <RentalInventoryRates key={`${selected.group.id}:${token}`} token={token} groupId={selected.group.id} groupName={selected.group.name} />} busy={Boolean(viewed || deleting)} onClose={() => { setSelected(null); setViewed(null); }} details={{
       demo: false, title: `${selected.variant.brand} ${selected.variant.model}`, category: selected.variant.category.name,
       warehouse: `Magazzino noleggio · ${locationName}`, fields: [
         ...variantFields(selected.variant), { label: 'Gruppo noleggio', value: selected.group.name },
@@ -96,7 +96,7 @@ function RentalInventoryContent({ token, locationId, locationName, locations }: 
         action: <div className="sales-row-actions"><button className="sales-button inventory-transfer-button" type="button" aria-label={`Vedi ${unit.code}`} onClick={() => setViewed(unit)}>Vedi</button><button type="button" className="icon-button customer-delete-button" disabled={unit.is_generic} title="Dismetti esemplare" aria-label={`Dismetti esemplare ${unit.code}`} onClick={() => setDeleting([unit])}><Archive size={16} aria-hidden="true" /></button></div>,
       })),
     }}>
-      {viewed && token && locationId && <RentalUnitDialog key={viewed.id} item={viewed} token={token} source={{ id: locationId, name: locationName || '' }} destinations={destinations} onClose={() => setViewed(null)} onTransferred={(result, targetName) => {
+      {viewed && token && locationId && <RentalUnitDialog className="inventory-stock-dialog rental-stock-unit-dialog" key={viewed.id} item={viewed} token={token} source={{ id: locationId, name: locationName || '' }} destinations={destinations} onClose={() => setViewed(null)} onTransferred={(result, targetName) => {
         setViewed(null); setSelected(null);
         setSuccess(`Articolo ${result.code} spostato da ${locationName} a ${targetName}.`);
         setAttempt((value) => value + 1);
