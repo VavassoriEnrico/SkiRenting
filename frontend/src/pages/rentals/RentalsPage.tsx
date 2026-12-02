@@ -88,6 +88,6 @@ function RentalHistory({ token, locationId, locationName, view, seasonId, season
       setBookings((current) => current?.map((row) => row.id === booking.id ? booking : row) || null);
       setSelectedId(booking.id);
     }} />}
-    {selectedId && <RentalHistoryDialog key={selectedId} id={selectedId} token={token} locationId={locationId} locationName={locationName} onClose={() => setSelectedId(null)} onPay={(booking) => { setSelectedId(null); setPaying(booking); }} />}
+    {selectedId && <RentalHistoryDialog allowExtension={view!=='history'} onUpdated={updated=>{setBookings(current=>current?.map(row=>row.id===updated.id?updated:row)||null);setNotice('Proroga salvata. Periodo e saldo aggiornati.');}} key={selectedId} id={selectedId} token={token} locationId={locationId} locationName={locationName} onClose={() => setSelectedId(null)} onPay={(booking) => { setSelectedId(null); setPaying(booking); }} />}
   </div>;
 }

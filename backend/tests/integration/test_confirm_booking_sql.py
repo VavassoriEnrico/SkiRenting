@@ -82,7 +82,8 @@ def confirmation_database():
                              '035_rental_customer_phone.sql', '035_rental_customer_phone.sql',
                              '036_customer_documents.sql', '036_customer_documents.sql',
                              '037_sales.sql', '037_sales.sql',
-                             '038_retired_inventory_actions.sql', '038_retired_inventory_actions.sql']:
+                             '038_retired_inventory_actions.sql', '038_retired_inventory_actions.sql',
+                             '039_rental_extensions.sql', '039_rental_extensions.sql']:
                     conn.execute((folder / file).read_text(), prepare=False)
                 conn.execute("insert into customers(id,first_name,last_name,phone) values(%s,'Mario','Rossi','+39 333001234')", (USER_A,))
                 group = str(conn.execute("select id from material_groups where name='ALLMOUNTAIN'").fetchone()[0])
@@ -1709,3 +1710,159 @@ def test_retired_actions_enforce_sites_and_active_state(setup):
     conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_B,))
     with pytest.raises(psycopg.errors.InsufficientPrivilege),conn.transaction():
         retired_action(conn,ids[0],'rental','hide',site=SITE_B)
+
+
+def extension_quote(conn,booking_id,end='2026-12-04',site=SITE_A):
+    return conn.execute('select skirenting_rental_extension_quote(%s,%s,%s)',(site,booking_id,end)).fetchone()[0]
+
+
+def extend_booking(conn,quote,request_id=None,site=SITE_A):
+    body={'ends_on':quote['ends_on'],'previous_ends_on':quote['previous_ends_on'],'quote_hash':quote['quote_hash']}
+    return conn.execute('select skirenting_confirm_rental_extension(%s,%s,%s,%s)',(site,quote['booking_id'],request_id or str(uuid4()),Jsonb(body))).fetchone()[0]
+
+
+def test_extension_preview_confirm_and_retry_preserve_payment_and_record_previous_prices(setup):
+    conn,ids,*_=setup
+    booking=confirm(conn,payload(ids,payment={'amount':'20','payment_method':'Carta','paid_at':'2026-12-01T09:00:00Z'}))
+    quote=extension_quote(conn,booking['id'])
+    assert quote['previous_total']==48 and quote['total']==60 and quote['paid_amount']==20 and quote['balance']==40
+    assert quote['previous_days']==3 and quote['days']==4 and quote['items'][0]['daily_price']==15
+    assert str(conn.execute('select ends_on from rental_bookings where id=%s',(booking['id'],)).fetchone()[0])=='2026-12-03'
+    request_id=str(uuid4())
+    assert extend_booking(conn,quote,request_id)==extend_booking(conn,quote,request_id)
+    assert str(conn.execute('select ends_on from rental_bookings where id=%s',(booking['id'],)).fetchone()[0])=='2026-12-04'
+    assert conn.execute('select daily_price,amount from rental_booking_items where booking_id=%s',(booking['id'],)).fetchone()==(Decimal('15'),Decimal('60'))
+    assert conn.execute('select sum(amount),count(*) from rental_payments where booking_id=%s',(booking['id'],)).fetchone()==(Decimal('20'),1)
+    audit=conn.execute('select quote_snapshot,previous_items from rental_extensions where booking_id=%s',(booking['id'],)).fetchone()
+    assert audit[0]['previous_total']==48 and audit[1][0]['amount']==48
+    assert conn.execute('select count(*) from rental_extensions where booking_id=%s',(booking['id'],)).fetchone()[0]==1
+    with pytest.raises(psycopg.errors.RaiseException),conn.transaction():
+        extend_booking(conn,{**quote,'quote_hash':'0'*32},request_id)
+
+
+def test_extension_conflict_added_after_preview_is_atomic(setup):
+    conn,ids,*_=setup
+    booking=confirm(conn,payload(ids));quote=extension_quote(conn,booking['id'])
+    confirm(conn,payload(ids,starts_on='2026-12-04',ends_on='2026-12-06'))
+    with pytest.raises(psycopg.errors.RaiseException,match='già assegnati'),conn.transaction():extend_booking(conn,quote)
+    assert str(conn.execute('select ends_on from rental_bookings where id=%s',(booking['id'],)).fetchone()[0])=='2026-12-03'
+    assert conn.execute('select count(*) from rental_extensions').fetchone()[0]==0
+
+
+def test_extension_rejects_stale_rate_quote(setup):
+    conn,ids,_,group=setup
+    booking=confirm(conn,payload(ids));quote=extension_quote(conn,booking['id'])
+    conn.execute('update rental_rates set daily_price_4_days=17 where group_id=%s',(group,))
+    with pytest.raises(psycopg.errors.RaiseException,match='Ricalcola'),conn.transaction():extend_booking(conn,quote)
+    assert conn.execute('select amount from rental_booking_items where booking_id=%s',(booking['id'],)).fetchone()[0]==48
+
+
+@pytest.mark.parametrize('end',['2026-12-03','2026-12-02','infinity'])
+def test_extension_rejects_non_later_or_infinite_date(setup,end):
+    conn,ids,*_=setup;booking=confirm(conn,payload(ids))
+    with pytest.raises(psycopg.errors.InvalidParameterValue),conn.transaction():extension_quote(conn,booking['id'],end)
+
+
+def test_extension_missing_tariff_and_overpayment_do_not_change_booking(setup):
+    conn,ids,_,group=setup
+    booking=confirm(conn,payload(ids,payment={'amount':'48','payment_method':'Carta','paid_at':'2026-12-01T09:00:00Z'}))
+    conn.execute('update rental_rates set daily_price_4_days=null where group_id=%s',(group,))
+    with pytest.raises(psycopg.errors.RaiseException,match='Tariffa'),conn.transaction():extension_quote(conn,booking['id'])
+    conn.execute('update rental_rates set daily_price_4_days=10 where group_id=%s',(group,))
+    with pytest.raises(psycopg.errors.RaiseException,match='credito'),conn.transaction():extension_quote(conn,booking['id'])
+    assert conn.execute('select count(*) from rental_extensions').fetchone()[0]==0
+
+
+def test_extension_preserves_pack_links_and_repeated_generic_poles(setup):
+    conn,ids,_,group=setup
+    _,selection=seasonal_setup(conn,ids)
+    boot=selection['inventory_ids'][1]
+    generic,pole_group=conn.execute("select id::text,group_id from rental_inventory where code='1' and is_generic").fetchone()
+    conn.execute('update rental_rates set pack_price_3_days=25,pack_price_4_days=24 where group_id=%s',(group,))
+    conn.execute('update rental_rates set daily_price_3_days=5,daily_price_4_days=4 where group_id=%s',(pole_group,))
+    booking=confirm(conn,payload(ids,inventory_ids=[ids[0],boot,generic],pole_quantity=2,expected_total='90'))
+    before=conn.execute('select id,seasonal_pricing,seasonal_pack_main_id from rental_booking_items where booking_id=%s order by id',(booking['id'],)).fetchall()
+    quote=extension_quote(conn,booking['id']);assert quote['total']==112
+    extend_booking(conn,quote)
+    after=conn.execute('select id,seasonal_pricing,seasonal_pack_main_id from rental_booking_items where booking_id=%s order by id',(booking['id'],)).fetchall()
+    assert after==before and len(after)==4
+    assert sorted(conn.execute('select amount from rental_booking_items where booking_id=%s',(booking['id'],)).fetchall())==[(0,),(0,),(16,),(96,)]
+
+
+def test_extension_expires_daily_promotion_and_falls_back_to_hotel(setup):
+    conn,ids,hotel,_=setup
+    conn.execute("insert into promotions(name,promotion_date,discount_percent) values('Promo giorno','2026-12-01',30)")
+    booking=confirm(conn,payload(ids,ends_on='2026-12-01',hotel_id=hotel,expected_total='14'))
+    quote=extension_quote(conn,booking['id'],'2026-12-02')
+    assert Decimal(str(quote['total']))==Decimal('30.60') and quote['discount_percent']==15
+    assert quote['discount_note'] is not None
+    extend_booking(conn,quote)
+    assert conn.execute('select promotion_id,promotion_name,discount_percent from rental_bookings where id=%s',(booking['id'],)).fetchone()==(None,None,Decimal('15'))
+
+
+@pytest.mark.parametrize('condition',['completed','cancelled','returned','deleted','seasonal'])
+def test_extension_rejects_ineligible_bookings(setup,condition):
+    conn,ids,*_=setup
+    season=None
+    if condition=='seasonal':season,_=seasonal_setup(conn,ids)
+    booking=confirm(conn,payload(ids))
+    conn.execute('reset role')
+    if condition in ('completed','cancelled'):conn.execute('update rental_bookings set status=%s where id=%s',(condition,booking['id']))
+    elif condition=='returned':conn.execute('update rental_booking_items set returned_at=now() where booking_id=%s',(booking['id'],))
+    elif condition=='deleted':conn.execute('update rental_bookings set deleted_at=now() where id=%s',(booking['id'],))
+    else:conn.execute("update rental_bookings set rental_kind='seasonal',season_id=%s where id=%s",(season['id'],booking['id']))
+    conn.execute('set local role authenticated')
+    with pytest.raises(psycopg.errors.RaiseException),conn.transaction():extension_quote(conn,booking['id'])
+
+
+def test_extension_checks_site_and_prevents_direct_audit_writes(setup):
+    conn,ids,*_=setup;booking=confirm(conn,payload(ids))
+    with pytest.raises(psycopg.errors.NoDataFound),conn.transaction():extension_quote(conn,booking['id'],site=SITE_B)
+    conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_B,))
+    with pytest.raises(psycopg.errors.InsufficientPrivilege),conn.transaction():extension_quote(conn,booking['id'],site=SITE_B)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege),conn.transaction():conn.execute('update rental_extensions set ends_on=ends_on+1')
+
+
+def test_two_concurrent_extensions_apply_only_once(confirmation_database):
+    owner,kwargs,ids,_,_=confirmation_database
+    owner.execute("select set_config('request.jwt.claim.sub',%s,false)",(USER_A,));owner.execute('set role authenticated')
+    booking=confirm(owner,payload(ids,starts_on='2031-01-01',ends_on='2031-01-03'))
+    quote=extension_quote(owner,booking['id'],'2031-01-04');owner.execute('reset role')
+    barrier=Barrier(2)
+    def run(index):
+        try:
+            with psycopg.connect(**kwargs) as conn:
+                conn.execute('set local role authenticated');conn.execute("select set_config('request.jwt.claim.sub',%s,true)",([USER_A,USER_B][index],))
+                barrier.wait(timeout=10);return extend_booking(conn,quote)
+        except psycopg.Error:return None
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(run,[0,1]))
+        assert sum(result is not None for result in results)==1
+        assert owner.execute('select count(*) from rental_extensions where booking_id=%s',(booking['id'],)).fetchone()[0]==1
+    finally:
+        owner.execute('delete from rental_extensions where booking_id=%s',(booking['id'],))
+        owner.execute('delete from rental_booking_items where booking_id=%s',(booking['id'],))
+        owner.execute('delete from rental_bookings where id=%s',(booking['id'],))
+
+
+def test_extension_and_future_booking_cannot_both_use_added_days(confirmation_database):
+    owner,kwargs,ids,_,_=confirmation_database
+    owner.execute("select set_config('request.jwt.claim.sub',%s,false)",(USER_A,));owner.execute('set role authenticated')
+    booking=confirm(owner,payload(ids,starts_on='2032-01-01',ends_on='2032-01-03'))
+    quote=extension_quote(owner,booking['id'],'2032-01-05');owner.execute('reset role')
+    next_id=str(uuid4());barrier=Barrier(2)
+    def run(index):
+        try:
+            with psycopg.connect(**kwargs) as conn:
+                conn.execute('set local role authenticated');conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_A,))
+                barrier.wait(timeout=10)
+                return extend_booking(conn,quote) if index==0 else confirm(conn,payload(ids,starts_on='2032-01-04',ends_on='2032-01-06'),next_id)
+        except psycopg.Error:return None
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(run,[0,1]))
+        assert sum(result is not None for result in results)==1
+    finally:
+        all_ids=[booking['id'],next_id]
+        owner.execute('delete from rental_extensions where booking_id=any(%s::uuid[])',(all_ids,))
+        owner.execute('delete from rental_booking_items where booking_id=any(%s::uuid[])',(all_ids,))
+        owner.execute('delete from rental_bookings where id=any(%s::uuid[])',(all_ids,))

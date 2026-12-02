@@ -65,3 +65,17 @@ def rental_report(location_id: UUID, user_id: CurrentUserId, client: SupabaseCli
     if season_id and rental_kind!='seasonal':
         raise HTTPException(422,'La stagione è ammessa solo per il riepilogo stagionale.')
     return read_report(client,user_id,location_id,view,rental_kind,season_id,from_date,to_date)
+
+
+from app.schemas.rental_extension import ExtensionQuoteRequest, ExtensionConfirmRequest, ExtensionQuoteRead
+from app.services import rental_extension_service
+
+
+@router.post('/{location_id}/rental-bookings/{booking_id}/extension-quote', response_model=ExtensionQuoteRead)
+def extension_quote(location_id: UUID, booking_id: UUID, data: ExtensionQuoteRequest, user_id: CurrentUserId, client: SupabaseClient):
+    return rental_extension_service.quote(client,user_id,location_id,booking_id,data)
+
+
+@router.post('/{location_id}/rental-bookings/{booking_id}/extensions', response_model=HistoryBookingDetails)
+def confirm_extension(location_id: UUID, booking_id: UUID, data: ExtensionConfirmRequest, user_id: CurrentUserId, client: SupabaseClient):
+    return rental_extension_service.confirm(client,user_id,location_id,booking_id,data)

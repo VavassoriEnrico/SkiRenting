@@ -1,3 +1,5 @@
+import { RentalExtensionDialog } from './RentalExtensionDialog';
+import { canExtendRental } from './rental-extension';
 import { RentalDocumentButton } from '../documents/RentalDocumentButton';
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -9,12 +11,13 @@ import { historyDate, historyDuration, historyMoney, historyStatuses, historyTim
 import type { HistoryDetails, HistoryBooking } from './rental-history';
 import { seasonalPackRows } from '../seasonal/seasonal-packs';
 
-export function RentalHistoryDialog({ id, locationId, locationName, token, onClose, onPay }: {
-  id: string; locationId: string; locationName: string; token: string; onClose: () => void; onPay?: (booking: HistoryBooking) => void;
+export function RentalHistoryDialog({ id, locationId, locationName, token, onClose, onPay, allowExtension=false, onUpdated }: {
+  id: string; locationId: string; locationName: string; token: string; onClose: () => void; onPay?: (booking: HistoryBooking) => void; allowExtension?:boolean; onUpdated?:(booking:HistoryDetails)=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<HistoryDetails | null>(null);
   const [error, setError] = useState('');
+  const [extending,setExtending]=useState(false);
   const [attempt, setAttempt] = useState(0);
   const { operator } = useAuth();
   const operatorName = (id: string | null) => operator?.profile.id === id ? operator.profile.name : id || 'Non indicato';
@@ -29,12 +32,12 @@ export function RentalHistoryDialog({ id, locationId, locationName, token, onClo
     return () => controller.abort();
   }, [id, locationId, token, attempt]);
 
-  return <dialog ref={dialog} className="sale-dialog rental-history-dialog" aria-labelledby="rental-history-title" onClose={onClose} onCancel={onClose} onClick={(event) => {
-    if (event.target !== event.currentTarget) return;
+  return <dialog ref={dialog} className="sale-dialog rental-history-dialog" aria-labelledby="rental-history-title" onClose={()=>{if(!extending)onClose();}} onCancel={event=>{if(extending)event.preventDefault();else onClose();}} onClick={(event) => {
+    if (extending || event.target !== event.currentTarget) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
   }}>
-    <div className="sale-dialog-header"><div><p className="sale-dialog-eyebrow">{locationName} · Scheda noleggio</p><h2 id="rental-history-title">{data ? data.is_legacy?`Noleggio importato · ${data.legacy_code}`:`Noleggio ${data.rental_kind==='seasonal'?'stagionale ':''}n. ${data.booking_number}` : 'Dettaglio noleggio'}</h2>{data && <p className="page-description">{historyDate(data.starts_on)} – {historyDate(data.ends_on)} · <span className={`rental-status history-status-${historyStatus(data)}`}>{historyStatuses[historyStatus(data)]}</span></p>}</div><button className="icon-button" type="button" aria-label="Chiudi dettaglio noleggio" onClick={onClose} autoFocus><X size={20} aria-hidden="true" /></button></div>
+    <div className="sale-dialog-header"><div><p className="sale-dialog-eyebrow">{locationName} · Scheda noleggio</p><h2 id="rental-history-title">{data ? data.is_legacy?`Noleggio importato · ${data.legacy_code}`:`Noleggio ${data.rental_kind==='seasonal'?'stagionale ':''}n. ${data.booking_number}` : 'Dettaglio noleggio'}</h2>{data && <p className="page-description">{historyDate(data.starts_on)} – {historyDate(data.ends_on)} · <span className={`rental-status history-status-${historyStatus(data)}`}>{historyStatuses[historyStatus(data)]}</span></p>}</div><button className="icon-button" type="button" aria-label="Chiudi dettaglio noleggio" disabled={extending} onClick={onClose} autoFocus><X size={20} aria-hidden="true" /></button></div>
     <div className="sale-dialog-body">
       {error ? <div className="auth-error" role="alert">{error}<div><button type="button" className="sales-button" onClick={() => setAttempt((value) => value + 1)}>Riprova dettaglio</button></div></div> : !data ? <p role="status">Caricamento dettaglio…</p> : <>
         {data.is_legacy&&<p className="rental-inventory-notice">Storico importato come interamente saldato, con gli importi originali del CSV. Data e metodo del pagamento non sono indicati. {!data.customer_id&&'Anagrafica da associare: sono presenti clienti con dati identici.'}</p>}
@@ -53,6 +56,7 @@ export function RentalHistoryDialog({ id, locationId, locationName, token, onClo
         <details className="history-metadata"><summary>Informazioni di registrazione</summary><dl className="sale-details-grid"><div><dt>ID prenotazione</dt><dd>{data.id}</dd></div><div><dt>ID cliente</dt><dd>{data.customer_id||'Da associare'}</dd></div><div><dt>Creata il</dt><dd>{historyTime(data.created_at)}</dd></div><div><dt>Ultima modifica</dt><dd>{historyTime(data.updated_at)}</dd></div><div><dt>Operatore creazione</dt><dd>{operatorName(data.created_by)}</dd></div></dl></details>
       </>}
     </div>
-    <div className="sale-dialog-footer">{data&&<RentalDocumentButton key={data.id} bookingId={data.id} token={token} locationId={locationId} locationName={locationName}/>} {data && onPay && historyStatus(data) === 'awaiting_payment' && <button className="sales-button sales-button-primary" type="button" onClick={() => onPay(data)}>Registra pagamento</button>}<button className="sales-button" type="button" onClick={onClose}>Chiudi</button></div>
+    {extending&&data&&<RentalExtensionDialog booking={data} token={token} locationId={locationId} locationName={locationName} onClose={()=>setExtending(false)} onSaved={updated=>{setExtending(false);setData(updated);onUpdated?.(updated);}}/>}
+    <div className="sale-dialog-footer">{data&&allowExtension&&canExtendRental(data)&&<button className="sales-button" type="button" disabled={extending} onClick={()=>setExtending(true)}>Proroga noleggio</button>}{data&&<RentalDocumentButton key={data.id} bookingId={data.id} token={token} locationId={locationId} locationName={locationName}/>} {data && onPay && historyStatus(data) === 'awaiting_payment' && <button className="sales-button sales-button-primary" type="button" onClick={() => onPay(data)}>Registra pagamento</button>}<button className="sales-button" type="button" disabled={extending} onClick={onClose}>Chiudi</button></div>
   </dialog>;
 }
