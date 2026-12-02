@@ -63,7 +63,10 @@ stessa sede una sola volta. Se la giacenza era archiviata, viene riaperta con i
 soli pezzi della vendita annullata. Le registrazioni restano conservate nel database.
 La ricevuta PDF della singola vendita è disponibile dopo la conferma e nello
 storico, con la stessa intestazione e lo stesso logo della scheda noleggio.
-Il riepilogo generale PDF delle vendite resta da implementare.
+Il pulsante **Scarica riepilogo PDF** nello storico esporta tutte le vendite
+della sede oppure un periodo dal–al, con articoli raggruppati e totali per metodo
+di pagamento. Le vendite annullate sono escluse; ricerca e filtri della tabella
+non limitano il documento.
 
 La pagina **Magazzino → Articoli dismessi** distingue Noleggio e Vendita.
 Eseguire anche [038_retired_inventory_actions.sql](backend/sql/038_retired_inventory_actions.sql)
@@ -87,3 +90,16 @@ prova: [ricevuta-vendita-demo.pdf](docs/modelli/ricevuta-vendita-demo.pdf).
 Intestazione e logo sono condivisi con il noleggio; non vengono copiate le sue
 condizioni contrattuali. Il download rilegge la vendita dalla sede autorizzata e
 indica l’eventuale annullamento, preservando importi e descrizioni salvati.
+
+Esempio di [riepilogo vendite](docs/modelli/riepilogo-vendite-demo.pdf).
+I report usano i giorni italiani (Europe/Rome), includono entrambe le date scelte
+e rileggono i dati prima del download. Non richiedono nuove query Supabase.
+
+Il riepilogo PDF è disponibile anche nei **noleggi attuali e nello storico**,
+per giornalieri, stagionali della stagione selezionata oppure tutti i tipi.
+Segue l’elenco aperto e permette tutto l’elenco o un periodo dal–al: il periodo
+comprende i noleggi che si sovrappongono alle date scelte. Totale, pagato e saldo
+riguardano l’intero noleggio, non gli incassi delle sole date selezionate.
+Il dettaglio è letto in blocco tramite `GET /locations/{id}/rental-report`, senza
+nuove migrazioni. Importi e metodi mancanti dello storico sono indicati come tali.
+Esempio: [riepilogo noleggi](docs/modelli/riepilogo-noleggi-demo.pdf).

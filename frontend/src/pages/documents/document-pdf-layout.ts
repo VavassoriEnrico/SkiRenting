@@ -32,7 +32,7 @@ export function drawDocumentFooter(doc:jsPDF,heading:Heading){
   for(let page=1;page<=pages;page++){
     doc.setPage(page);
     if(page>1){
-      text(doc,`${heading.title} · ${heading.number}`,16,17,9,true,violet);
+      text(doc,heading.number?`${heading.title} · ${heading.number}`:heading.title,16,17,9,true,violet);
       text(doc,heading.demo?'FACSIMILE · DATI DI PROVA':heading.subtitle,16,22,7,false,muted);
     }
     doc.setDrawColor(222,212,237);doc.line(16,282,194,282);

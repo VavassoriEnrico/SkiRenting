@@ -2645,3 +2645,77 @@ def test_real_sale_detail_requires_authorized_location_and_returns_404_for_missi
     assert client.get(f'/api/v1/locations/{UNASSIGNED_LOCATION}/sales/{USER_ID}',headers=HEADERS).status_code==403
     assert not any(r.url.path=='/rest/v1/sales' for r in state['requests'])
     assert client.get(f'/api/v1/locations/{LOCATION_A}/sales/{USER_ID}',headers=HEADERS).status_code==404
+
+
+def test_rental_report_returns_bulk_details_and_filters_cancelled_period_and_kind(api):
+    client,state=api
+    active=history_header(1)
+    closed=history_header(2,'completed')
+    cancelled=history_header(3,'cancelled')
+    distant={**history_header(4),'starts_on':'2027-01-01','ends_on':'2027-01-02'}
+    seasonal={**history_header(5),'rental_kind':'seasonal','season_id':USER_ID}
+    state['bookings']=[active,closed,cancelled,distant,seasonal]
+    children=[history_children(row['id']) for row in state['bookings']]
+    state['history_items']=[item for items,_ in children for item in items]
+    state['history_payments']=[payment for _,payments in children for payment in payments]
+    response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view=all&rental_kind=daily&from_date=2026-12-02&to_date=2026-12-02',headers=HEADERS)
+    assert response.status_code==200
+    assert {row['booking_number'] for row in response.json()}=={1,2}
+    assert all(len(row['items'])==2 and len(row['payments'])==2 for row in response.json())
+    assert all(row['total']=='85.00' and row['paid_amount']=='50' for row in response.json())
+    seasonal_response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view=current&rental_kind=seasonal&season_id={USER_ID}',headers=HEADERS)
+    assert seasonal_response.status_code==200
+    assert [row['booking_number'] for row in seasonal_response.json()]==[5]
+
+
+def test_rental_report_separates_current_and_history(api):
+    client,state=api
+    state['bookings']=[history_header(1),history_header(2,'completed')]
+    state['history_items']=[];state['history_payments']=[]
+    for view,expected in [('current',[1]),('history',[2])]:
+        response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view={view}',headers=HEADERS)
+        assert response.status_code==200
+        assert [row['booking_number'] for row in response.json()]==expected
+
+
+def test_rental_report_validates_period_and_requires_authorized_site(api):
+    client,state=api
+    path=f'/api/v1/locations/{LOCATION_A}/rental-report'
+    assert client.get(path).status_code==401
+    assert client.get(f'/api/v1/locations/{UNASSIGNED_LOCATION}/rental-report',headers=HEADERS).status_code==403
+    assert not any(r.url.path=='/rest/v1/rental_bookings' for r in state['requests'])
+    for query in ['from_date=2026-12-01','from_date=2026-12-03&to_date=2026-12-01',f'rental_kind=daily&season_id={USER_ID}']:
+        assert client.get(path+'?'+query,headers=HEADERS).status_code==422
+
+
+def test_rental_report_preserves_legacy_paid_policy_and_missing_payment_detail(api):
+    client,state=api
+    header={**history_header(),'customer':None,'customer_id':None,'created_by':None,'status':'imported',
+            'rental_kind':'legacy','is_legacy':True,'legacy_paid_in_full':True,'legacy_code':'OLD-100',
+            'legacy_customer_id':'old-person','legacy_customer_snapshot':{'nome':'Mario','cognome':'Rossi'},
+            'legacy_reported_paid_amount':'8.00'}
+    state['bookings']=[header]
+    items,_=history_children(header['id'])
+    for item,amount in zip(items,['10.00','-2.00']):
+        item.update(rental_inventory_id=None,amount=None,is_legacy=True,legacy_reported_paid_amount=amount)
+    state['history_items']=items
+    response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view=history&rental_kind=all',headers=HEADERS)
+    assert response.status_code==200 and len(response.json())==1
+    booking=response.json()[0]
+    assert booking['total']==booking['paid_amount']=='8.00' and booking['balance']=='0'
+    assert booking['payments']==[] and booking['subtotal'] is None
+    assert booking['items'][1]['legacy_reported_paid_amount']=='-2.00'
+    assert 'legacy_customer_snapshot' not in booking
+
+
+def test_rental_report_reads_all_pages_and_batches_children_instead_of_one_request_per_booking(api):
+    client,state=api
+    state['bookings']=[history_header(index,'completed') for index in range(1,306)]
+    children=[history_children(row['id']) for row in state['bookings']]
+    state['history_items']=[item for items,_ in children for item in items]
+    state['history_payments']=[payment for _,payments in children for payment in payments]
+    response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view=history',headers=HEADERS)
+    assert response.status_code==200 and len(response.json())==305
+    assert all(len(row['items'])==2 and len(row['payments'])==2 for row in response.json())
+    requests=[r for r in state['requests'] if r.url.path in ('/rest/v1/rental_booking_items','/rest/v1/rental_payments')]
+    assert len(requests)<30

@@ -156,3 +156,23 @@ def register_return(client: httpx.Client, user_id: UUID, location_id: UUID, data
     except httpx.HTTPError as error:
         raise HTTPException(503, 'Connessione interrotta. Riprova dallo stesso modulo: il rientro non verrà duplicato.') from error
     return read_history(client, user_id, location_id, history_only=False, booking_id=UUID(result['booking_id']))
+
+
+def read_report(client, user_id, location_id, view, rental_kind, season_id, from_date, to_date):
+    get_authorized_location(client, user_id, location_id)
+    try:
+        headers = rental_history_repository.get_headers(client, location_id, False, include_legacy=rental_kind=='all' and view!='current')
+        headers = [h for h in headers if h.get('location_id')==str(location_id) and not h.get('deleted_at') and h['status']!='cancelled'
+                   and (rental_kind!='daily' or (not h.get('is_legacy') and h.get('rental_kind')!='seasonal'))
+                   and (rental_kind!='seasonal' or h.get('rental_kind')=='seasonal')
+                   and (not season_id or h.get('season_id')==str(season_id))
+                   and (not from_date or h['ends_on']>=from_date.isoformat())
+                   and (not to_date or h['starts_on']<=to_date.isoformat())]
+        headers = list({h['id']: h for h in headers}.values())
+        items, payments = rental_history_repository.get_children(client, headers)
+        rows = enrich(headers, items, payments, details=True)
+        def closed(row):
+            return row.get('is_legacy') or row['status'] in ('completed','imported') or (row['item_count']>0 and row['returned_item_count']==row['item_count'])
+        return [row for row in rows if view=='all' or bool(closed(row))==(view=='history')]
+    except httpx.HTTPError as error:
+        raise history_error(error) from error

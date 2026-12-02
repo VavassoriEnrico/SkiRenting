@@ -1,4 +1,5 @@
-import { CalendarCheck, CalendarDays, Eye, Search, Trash2, Wallet, X } from 'lucide-react';
+import { RentalSummaryDialog } from './RentalSummaryDialog';
+import { CalendarCheck, CalendarDays, Eye, Search, Trash2, Wallet, X, Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { useAuth } from '../../auth/AuthProvider';
@@ -32,6 +33,7 @@ function RentalHistory({ token, locationId, locationName, view, seasonId, season
   const [paying, setPaying] = useState<HistoryBooking | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<HistoryBooking | null>(null);
+  const [summaryOpen,setSummaryOpen]=useState(false);
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -62,6 +64,7 @@ function RentalHistory({ token, locationId, locationName, view, seasonId, season
 
   return <div className="dashboard-page rentals-page">
     <div className="dashboard-heading"><div><div className="page-heading"><span className="heading-icon"><CalendarDays size={21} aria-hidden="true" /></span><h1>{isSeasonal ? (view === 'history' ? 'Storico noleggi stagionali' : 'Noleggi stagionali attuali') : view === 'current' ? 'Noleggi attuali' : view === 'history' ? 'Storico noleggi' : 'Storico noleggi'}</h1></div><p className="page-description">{isSeasonal ? `Stagione ${seasonName} · Noleggi stagionali ${view === 'history' ? 'conclusi, da saldare e annullati' : 'prenotati, in preparazione e da riconsegnare'} di ${locationName}.` : view === 'current' ? `Noleggi prenotati, in preparazione e da riconsegnare di ${locationName}.` : view === 'history' ? `Noleggi conclusi, da saldare e annullati di ${locationName}.` : `Tutti i noleggi di ${locationName}, dalle prenotazioni ai noleggi conclusi.`}</p></div><button className="sales-button" type="button" onClick={() => setAttempt((value) => value + 1)}>Aggiorna</button></div>
+    <div className="sales-page-actions"><button className="sales-button" type="button" onClick={()=>setSummaryOpen(true)}><Download size={16}/>Scarica riepilogo PDF</button></div>
     {view==='history'&&rentalKind==='all'&&bookings?.some(booking=>booking.is_legacy)&&<p className="rental-inventory-notice">I noleggi storici sono importati come interamente saldati, con gli importi originali del CSV. Data e metodo di pagamento e formula pack restano non indicati quando assenti nel file.</p>}
     {notice && <p className="customer-action-notice" role="status">{notice}</p>}
     {bookings && <section className="stats-section tone-indigo rentals-summary" aria-label="Riepilogo dei noleggi filtrati"><div className="stats-grid"><StatCard label="Noleggi" value={String(filtered.length)} detail="Nella selezione corrente" icon={CalendarDays} /><StatCard label="Completati" value={String(filtered.filter((booking) => historyStatus(booking) === 'completed').length)} detail="Materiale restituito e saldo completato" icon={CalendarCheck} /><StatCard label="Ancora da saldare" value={String(filtered.filter((booking) => booking.status !== 'cancelled' && Number(booking.balance) > 0).length)} detail="Noleggi con un importo residuo da pagare" icon={Wallet} /></div></section>}
@@ -76,6 +79,7 @@ function RentalHistory({ token, locationId, locationName, view, seasonId, season
         <div className="rental-equipment-pagination history-pagination"><span>{filtered.length ? `${currentPage * 20 + 1}–${Math.min((currentPage + 1) * 20, filtered.length)} di ${filtered.length}` : '0 noleggi'}</span><div><button className="sales-button" type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Precedenti</button><button className="sales-button" type="button" disabled={(currentPage + 1) * 20 >= filtered.length} onClick={() => setPage(currentPage + 1)}>Successivi</button></div></div>
       </>}
     </section>
+    {summaryOpen&&<RentalSummaryDialog token={token} locationId={locationId} locationName={locationName} scope={{view,kind:isSeasonal?'seasonal':rentalKind,seasonId,seasonName}} onClose={()=>setSummaryOpen(false)}/>}
     {deleting && <RentalDeleteDialog key={deleting.id} booking={deleting} locationId={locationId} token={token} onClose={()=>setDeleting(null)} onDeleted={id=>{
       setBookings(current=>current?.filter(booking=>booking.id!==id)||null);setDeleting(null);setNotice('Prenotazione eliminata.');
     }}/>}

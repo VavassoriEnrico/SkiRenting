@@ -1,13 +1,14 @@
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Response, HTTPException
 
 from app.api.routers.operator import CurrentUserId, SupabaseClient
 from app.schemas.rental_booking import RentalBookingCreate, RentalBookingRead, RentalPaymentCreate
 from app.services.rental_booking_service import confirm_booking, register_payment
 from app.schemas.rental_history import HistoryBookingDetails, HistoryBookingRead, TodayReturnsRead, RentalReturnCreate
-from app.services.rental_history_service import read_history, read_today_returns, register_return, delete_booking
+from app.services.rental_history_service import read_history, read_today_returns, register_return, delete_booking, read_report
 
 router = APIRouter(prefix='/locations', tags=['rental-bookings'])
 
@@ -52,3 +53,15 @@ def create_booking(
     location_id: UUID, data: RentalBookingCreate, user_id: CurrentUserId, client: SupabaseClient,
 ):
     return confirm_booking(client, user_id, location_id, data)
+
+
+@router.get('/{location_id}/rental-report', response_model=list[HistoryBookingDetails])
+def rental_report(location_id: UUID, user_id: CurrentUserId, client: SupabaseClient,
+                  view: Literal['all','current','history']='all',
+                  rental_kind: Literal['all','daily','seasonal']='all', season_id: UUID | None=None,
+                  from_date: date | None=None, to_date: date | None=None):
+    if (from_date is None)!=(to_date is None) or (from_date and to_date<from_date):
+        raise HTTPException(422,'Indica un periodo completo con data finale non precedente a quella iniziale.')
+    if season_id and rental_kind!='seasonal':
+        raise HTTPException(422,'La stagione è ammessa solo per il riepilogo stagionale.')
+    return read_report(client,user_id,location_id,view,rental_kind,season_id,from_date,to_date)

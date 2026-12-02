@@ -199,7 +199,7 @@ dalla verifica già conclusa al punto 23.
 27. **IMPLEMENTATO — Storico vendite collegato ai dati reali.**
 28. **IMPLEMENTATO — Ricerca, filtri e popup vendite collegati ai record effettivi.**
 29. **IMPLEMENTATO — PDF della singola vendita con dati reali, stesso logo e intestazione del noleggio.**
-30. Riepilogo PDF di tutte le vendite.
+30. **IMPLEMENTATO — Riepilogo PDF delle vendite della sede, completo o per periodo, con totali per metodo di pagamento.**
 31. Concordare dati e diciture del documento da consegnare al cliente.
 32. Confermare l'eventuale ricevuta via email.
 33. Realizzare i solleciti per il materiale non riconsegnato (rimandati).
@@ -318,9 +318,41 @@ metodo di pagamento e note; non riusa le condizioni specifiche del noleggio.
 Legge il dettaglio vendita aggiornato prima del download, con verifica della sede;
 una vendita annullata è indicata come tale nel PDF. Nessuna nuova migrazione.
 Anteprima in Gestione → Modello ricevuta vendita e PDF di prova in
- docs/modelli/ricevuta-vendita-demo.pdf. Riepilogo PDF generale (punto 30) ancora da fare.
+ docs/modelli/ricevuta-vendita-demo.pdf. Riepilogo PDF generale (punto 30) implementato nell’aggiornamento seguente.
 Corretta la conferma vendita: ora usa la stessa scheda di conferma del noleggio,
 con riepilogo, ricevuta, nuova vendita e collegamento allo storico, tutti allineati.
 Lo storico apre il popup anche cliccando sulla riga, con la stessa struttura del
 noleggio; i pulsanti di download ed eliminazione non aprono il dettaglio.
 Verifiche: 319 test frontend, 318 test API backend e build superati; PDF visionato.
+
+
+Riepilogo vendite — 2 dicembre 2026: pulsante Scarica riepilogo PDF nello storico,
+con scelta Tutte le vendite oppure Periodo dal–al. Usa dati riletti dalla sede
+selezionata al download, indipendentemente da ricerca, categoria e paginazione
+della tabella. Date comprese nel periodo secondo Europe/Rome, estremi inclusi.
+Esclude gli annullamenti e raggruppa ogni vendita una sola volta, con cliente,
+articoli, quantità, metodo e totale registrato. Testata con ambito, sede e data di
+generazione, numero vendite, pezzi e importo complessivo; chiusura con totali per
+metodo di pagamento. Logo e intestazione condivisi con gli altri PDF.
+Genera anche report vuoti con zero vendite, senza inventare date o movimenti.
+PDF dimostrativo in docs/modelli/riepilogo-vendite-demo.pdf.
+Verifiche: 334 test frontend e build superati; PDF visionato. Nessuna modifica
+backend o nuova migrazione. Aggiornamento del registro di collaudo rinviato,
+come richiesto dall’utente, alla conclusione delle prove manuali.
+
+
+Riepilogo PDF noleggi — 2 dicembre 2026: richiesto e implementato con lo stesso
+stile del riepilogo vendite, negli attuali e nello storico. Rispetta sede, tipo,
+stagione ed elenco attuali/storico aperto, ignorando ricerca e filtro per stato.
+Periodo opzionale dal–al per sovrapposizione inclusiva del periodo di noleggio.
+Gli importi sono quelli complessivi del noleggio e i pagamenti comprendono anche
+quelli registrati fuori dalle date scelte: questo non è un report degli incassi
+nel periodo. Annullati e righe eliminate esclusi; report aggiornato al download.
+Testata con numero noleggi/articoli, totale, pagato e saldo; dettaglio con cliente,
+date, stato, materiale e formule pack; pagato distinto per metodo. Importi privi
+di metodo sono indicati separatamente; totali/residui storici mancanti non sono
+trasformati in zero e sono segnalati nei totali noti. Mantiene la convenzione di
+saldo e gli importi dei noleggi importati. Backend legge i dettagli in blocco,
+con verifica della sede e paginazione delle letture; nessuna nuova query SQL.
+PDF di esempio in docs/modelli/riepilogo-noleggi-demo.pdf.
+Verifiche: 344 test frontend, 323 test API e build superati; PDF visionato.

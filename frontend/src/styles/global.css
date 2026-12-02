@@ -682,3 +682,6 @@ h1 { margin: 0; font-size: 27px; font-weight: 700; letter-spacing: -0.8px; }
 .customer-document-camera { display: grid; gap: 12px; padding: 16px; border: 1px solid #c4b5fd; border-radius: 12px; background: #faf5ff; }
 .customer-document-camera h3 { margin: 0; font-size: 15px; color: #6d28d9; }
 .customer-document-camera video, .customer-document-camera img { width: 100%; max-height: 380px; border-radius: 8px; object-fit: contain; background: #0f172a; }
+
+.report-period-fields { margin: 20px 0; }
+.report-period-fields input { border: 1px solid #7c3aed; border-radius: 8px; padding: 10px 12px; font: inherit; }
