@@ -22,13 +22,14 @@ const detail: HistoryDetails = { ...booking,
   payments: [{ id: 'payment', payment_method: 'Contanti', amount: '30', paid_at: '2026-11-21T11:30:00Z', created_by: 'operator', notes: 'Nota pagamento', created_at: '2026-11-21T12:00:00Z' }],
 };
 beforeEach(() => {
+  vi.setSystemTime(new Date('2026-12-02T12:00:00Z'));
   mocks.post.mockReset();
   mocks.delete.mockReset();
   mocks.auth.location = { id: 'site-a', name: 'Madesimo' };
   mocks.get.mockReset().mockImplementation((path: string) => Promise.resolve(path.endsWith('scope=all') ? [booking, second] : detail));
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
 });
-afterEach(cleanup);
+afterEach(()=>{cleanup();vi.useRealTimers();});
 
 async function open() { const view = render(<RentalsPage />); await screen.findByText('Mario Rossi'); return view; }
 
@@ -80,7 +81,7 @@ describe('Storico reale di tutti i noleggi', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('uses material and balance to distinguish completed, unpaid and outstanding rentals', async () => {
+  it('shows payment status in every rental row while preserving operational filters', async () => {
     const yellow: HistoryBooking = { ...booking, id: 'yellow', booking_number: 127, status: 'active', returned_item_count: 1 };
     const red: HistoryBooking = { ...booking, id: 'red', booking_number: 128, status: 'active' };
     const preparing: HistoryBooking = { ...booking, id: 'preparing', booking_number: 129, status: 'preparing' };
@@ -89,9 +90,9 @@ describe('Storico reale di tutti i noleggi', () => {
     render(<RentalsPage />);
     await screen.findByRole('button', { name: 'Apri noleggio 125' });
     for (const [number, label, state] of [
-      [125, 'Prenotato', 'confirmed'], [126, 'Concluso', 'completed'],
-      [127, 'Concluso · da saldare', 'awaiting_payment'], [128, 'Da restituire', 'active'],
-      [129, 'In preparazione', 'preparing'], [130, 'Annullato', 'cancelled'],
+      [125, 'Da saldare', 'awaiting_payment'], [126, 'Saldato', 'completed'],
+      [127, 'Da saldare', 'awaiting_payment'], [128, 'Da saldare', 'awaiting_payment'],
+      [129, 'Da saldare', 'awaiting_payment'], [130, 'Saldato', 'completed'],
     ]) {
       const row = screen.getByRole('button', { name: `Apri noleggio ${number}` }).closest('tr')!;
       expect(within(row).getByText(String(label)).classList.contains(`history-status-${state}`)).toBe(true);
@@ -102,13 +103,13 @@ describe('Storico reale di tutti i noleggi', () => {
     expect(screen.queryByRole('button', { name: 'Apri noleggio 128' })).toBeNull();
   });
 
-  it('shows the same unpaid completed status in the booking detail', async () => {
+  it('shows the payment status in the booking detail', async () => {
     const returned = { ...detail, status: 'active', returned_item_count: 1, items: detail.items.map((item) => ({ ...item, returned_at: '2026-12-03T10:00:00Z' })) };
     mocks.get.mockImplementation((path: string) => Promise.resolve(path.endsWith('scope=all') ? [booking] : returned));
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Apri noleggio 125' }));
     const dialog = screen.getByRole('dialog');
-    const badge = await within(dialog).findByText('Concluso · da saldare');
+    const badge = await within(dialog).findByText('Da saldare');
     expect(badge.classList.contains('history-status-awaiting_payment')).toBe(true);
   });
 
@@ -138,13 +139,13 @@ describe('Storico reale di tutti i noleggi', () => {
     fireEvent.change(screen.getByLabelText('Metodo di pagamento'), { target: { value: 'Contanti' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salva pagamento' }));
     await screen.findByRole('heading', { name: 'Noleggio n. 125' });
-    expect(within(screen.getByRole('dialog')).getByText(state === 'completed' ? 'Concluso' : 'Concluso · da saldare').classList.contains(`history-status-${state}`)).toBe(true);
+    expect(within(screen.getByRole('dialog')).getByText(state === 'completed' ? 'Saldato' : 'Da saldare').classList.contains(`history-status-${state}`)).toBe(true);
     expect(mocks.post).toHaveBeenCalledWith('/locations/site-a/rental-bookings/booking-one/payments', 'token', {
       payment_id: expect.any(String), amount: `${amount}.00`, payment_method: 'Contanti', paid_at_local: expect.any(String), notes: null,
     }, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('button', { name: 'Chiudi dettaglio noleggio' }));
     const row = screen.getByRole('button', { name: 'Apri noleggio 125' }).closest('tr')!;
-    expect(within(row).getByText(state === 'completed' ? 'Concluso' : 'Concluso · da saldare').classList.contains(`history-status-${state}`)).toBe(true);
+    expect(within(row).getByText(state === 'completed' ? 'Saldato' : 'Da saldare').classList.contains(`history-status-${state}`)).toBe(true);
     expect(!!within(row).queryByRole('button', { name: 'Registra pagamento noleggio 125' })).toBe(balance !== '0');
   });
 
@@ -187,7 +188,8 @@ it('separates current rentals from history, including all-returned unpaid bookin
   expect(screen.queryByText('Luca Verdi')).toBeNull();
   expect(screen.queryByText('Paolo Neri')).toBeNull();
   expect(screen.queryByText('Stagionale Test')).toBeNull();
-  expect(within(screen.getByLabelText('Stato noleggio')).queryByRole('option',{name:'Concluso'})).toBeNull();
+  expect(screen.queryByLabelText('Stato noleggio')).toBeNull();
+  expect(screen.getByRole('group',{name:'Situazione dei noleggi'})).toBeTruthy();
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'nessun cliente'}});
   view.rerender(<RentalsPage view="history" />);
   await screen.findByText('Anna Bianchi');
@@ -280,7 +282,7 @@ it.each(['current','history'] as const)('combines daily and seasonal bookings in
   render(<MemoryRouter><UnifiedRentalsPage view={view}/></MemoryRouter>);
   await screen.findByText('Mario Rossi');
   expect(screen.getByText('Anna Bianchi')).toBeTruthy();
-  expect(screen.getByRole('button',{name:'Tutti'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(screen.getByRole('group',{name:'Tipo di noleggio'})).getByRole('button',{name:'Tutti'}).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button',{name:'Giornalieri'}));
   await screen.findByText('Mario Rossi');
   expect(screen.queryByText('Anna Bianchi')).toBeNull();
@@ -288,7 +290,7 @@ it.each(['current','history'] as const)('combines daily and seasonal bookings in
   await screen.findByText('Anna Bianchi');
   expect(screen.queryByText('Mario Rossi')).toBeNull();
   expect((screen.getByLabelText('Stagione') as HTMLSelectElement).value).toBe('season');
-  fireEvent.click(screen.getByRole('button',{name:'Tutti'}));
+  fireEvent.click(within(screen.getByRole('group',{name:'Tipo di noleggio'})).getByRole('button',{name:'Tutti'}));
   await screen.findByText('Mario Rossi');
   expect(screen.getByText('Anna Bianchi')).toBeTruthy();
 });
@@ -305,7 +307,7 @@ it('shows imported bookings in full history as completed and paid without invent
   await screen.findByText('Cod. OLD100');
   expect(mocks.get).toHaveBeenCalledWith('/locations/site-a/rental-bookings?scope=all&include_legacy=true','token',expect.any(AbortSignal));
   const table=screen.getByRole('region',{name:'Elenco noleggi della sede'});
-  expect(within(table).getByText('Concluso')).toBeTruthy();
+  expect(within(table).getByText('Saldato')).toBeTruthy();
   expect(within(table).queryByRole('button',{name:/Registra pagamento/})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Apri noleggio 125'}));
   await screen.findByRole('heading',{name:'Noleggio importato · OLD100'});
@@ -321,4 +323,37 @@ it.each([
   ['2026-12-31', '2027-01-01', '2 giorni'],
 ])('counts inclusive rental days from %s to %s', (start, end, expected) => {
   expect(historyDuration(start, end)).toBe(expected);
+});
+
+
+it('filters current rentals with visible category buttons and includes fully returned rentals only on their actual return day',async()=>{
+  const rows:HistoryBooking[]=[
+    {...booking,id:'today',booking_number:201,starts_on:'2026-12-02'},
+    {...booking,id:'due',booking_number:202,ends_on:'2026-12-02'},
+    {...booking,id:'overdue',booking_number:203,starts_on:'2026-11-20',ends_on:'2026-11-21'},
+    {...second,id:'returned',booking_number:204,ends_on:'2026-12-09',last_returned_at:'2026-12-02T09:00:00Z'},
+    {...second,id:'unpaid-return',booking_number:205,balance:'20',status:'active',last_returned_at:'2026-12-01T23:30:00Z'},
+    {...second,id:'yesterday',booking_number:206,last_returned_at:'2026-12-01T12:00:00Z'},
+    {...booking,id:'future',booking_number:207,starts_on:'2026-12-03'},
+    {...booking,id:'cancelled',booking_number:208,status:'cancelled',starts_on:'2026-12-02'},
+    {...booking,id:'partial',booking_number:209,item_count:2,returned_item_count:1,last_returned_at:'2026-12-02T10:00:00Z'},
+  ];
+  mocks.get.mockResolvedValue(rows);
+  render(<RentalsPage view="current" rentalKind="all"/>);
+  await screen.findByRole('button',{name:'Apri noleggio 201'});
+  const filters=screen.getByRole('group',{name:'Situazione dei noleggi'});
+  const visible=()=>within(screen.getByRole('table')).getAllByRole('button',{name:/Apri noleggio/}).map(button=>button.getAttribute('aria-label'));
+  expect(visible()).toEqual(['Apri noleggio 201','Apri noleggio 202','Apri noleggio 203','Apri noleggio 204','Apri noleggio 205','Apri noleggio 209']);
+  fireEvent.click(within(filters).getByRole('button',{name:'Rientrati oggi'}));
+  expect(visible()).toEqual(['Apri noleggio 204','Apri noleggio 205']);
+  expect(screen.getByRole('button',{name:'Registra pagamento noleggio 205'})).toBeTruthy();
+  fireEvent.click(within(filters).getByRole('button',{name:'Attualmente fuori'}));
+  expect(visible()).toEqual(['Apri noleggio 201','Apri noleggio 202','Apri noleggio 203','Apri noleggio 209']);
+  fireEvent.click(within(filters).getByRole('button',{name:'Da riconsegnare oggi'}));
+  expect(visible()).toEqual(['Apri noleggio 202']);
+  fireEvent.click(within(filters).getByRole('button',{name:'Effettuati oggi'}));
+  expect(visible()).toEqual(['Apri noleggio 201']);
+  expect(within(filters).getByRole('button',{name:'Effettuati oggi'}).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(within(filters).getByRole('button',{name:'Tutti'}));
+  expect(visible()).toHaveLength(6);
 });

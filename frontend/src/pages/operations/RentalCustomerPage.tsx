@@ -196,8 +196,10 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
   if (savedSale) return <SaleSuccess sale={savedSale} token={token} locationName={locationName||'Sede vendita'} onNew={onNew}/>;
   if (confirmed && selected) return <RentalBookingSuccess booking={confirmed} customer={selected} onNew={onNew} />;
 
+  const CustomerExtras=sale?'details':'div';
+  const CustomerNotes=sale?'details':'div';
   return (
-    <div className="dashboard-page rental-customer-page">
+    <div className={`dashboard-page rental-customer-page${sale?' new-sale-page':''}`}>
       <div className="dashboard-heading"><div>
         <div className="page-heading"><span className="heading-icon"><span aria-hidden="true">{sale?<ShoppingCart size={21}/>:<CalendarPlus size={21}/>}</span></span><h1>{sale?'Nuova vendita':seasonal?'Nuovo noleggio stagionale':'Nuovo noleggio'}</h1></div>
         <p className="page-description">{sale?'Seleziona il cliente e aggiungi gli articoli dalla tabella del magazzino.':seasonal?'Compila il cliente e aggiungi il materiale: i pack stagionali vengono riconosciuti automaticamente.':'Compila cliente e soggiorno, aggiungi il materiale e conferma il noleggio.'}</p>
@@ -235,14 +237,15 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
             </>}
           </div>
 
-          {(isNew || (selected && [selected.birth_date, selected.skill_level, selected.language, selected.country_code].some(Boolean))) && <div className="rental-form-grid rental-customer-fields rental-customer-extra-fields">
+          {(isNew || (selected && [selected.birth_date, selected.skill_level, selected.language, selected.country_code].some(Boolean))) && <CustomerExtras className={sale?'rental-detail-fold sale-customer-extra':''}>
+            {sale&&<summary>Altri dati del cliente</summary>}<div className="rental-form-grid rental-customer-fields rental-customer-extra-fields">
             <label>Data di nascita<input type="date" value={values.birth_date} readOnly={!!selected} disabled={saving} onChange={(event) => setValues({ ...values, birth_date: event.target.value })} /></label>
             <label>Livello<select value={values.skill_level} disabled={saving || !!selected} onChange={(event) => setValues({ ...values, skill_level: event.target.value as SkillLevel | '' })}><option value="">Non indicato</option>{Object.entries(skillLevels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
             <label>Lingua (codice)<input maxLength={2} pattern="[A-Za-z]{2}" placeholder="IT" value={values.language} readOnly={!!selected} disabled={saving} onChange={(event) => setValues({ ...values, language: event.target.value.toUpperCase() })} /></label>
             <label>Paese (codice)<input maxLength={2} pattern="[A-Za-z]{2}" placeholder="IT" value={values.country_code} readOnly={!!selected} disabled={saving} onChange={(event) => setValues({ ...values, country_code: event.target.value.toUpperCase() })} /></label>
-          </div>}
+          </div></CustomerExtras>}
           {(selected || isNew) && !phoneComplete && <p className="rental-form-hint" role="status">Inserisci il cellulare del cliente per proseguire con {sale?'la nuova vendita':'il nuovo noleggio'}. Il recapito sarà salvato nella sua anagrafica.</p>}
-          {selected && <CustomerDocument key={selected.id} customerId={selected.id} token={token} />}
+          {selected && <CustomerDocument key={selected.id} customerId={selected.id} token={token} minimal={sale} />}
           {isNew && <p className="rental-form-hint">Salva il cliente per aggiungere la foto del documento.</p>}
           {saveError && <p className="auth-error" role="alert">{saveError}</p>}
           {selected && <div className="rental-customer-selected" role="status"><Check size={20} aria-hidden="true" /><div><strong>{registered ? 'Cliente registrato e selezionato' : 'Cliente selezionato'}</strong><p>{selected.first_name} {selected.last_name}</p></div></div>}
@@ -255,10 +258,11 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
       </RentalSection>
       {!sale&&<>{seasonal?<SeasonalPeriodFields season={season} error={seasonError} period={period} onChange={setPeriod}/>:<RentalPeriodFields value={period} onChange={setPeriod}/>}</>}
       </div>
-      <div className="rental-form-grid rental-booking-notes-row">
+      {(!sale||selected||isNew)&&<CustomerNotes className={sale?'rental-detail-fold sale-customer-notes':'rental-form-grid rental-booking-notes-row'}>
+        {sale&&<summary>Note cliente</summary>}
         {(selected || isNew) && <label>Note cliente<textarea maxLength={5000} readOnly={!!selected} disabled={saving} value={values.notes} onChange={(event) => setValues({ ...values, notes: event.target.value })} /></label>}
         {!sale&&<label>Note prenotazione<textarea maxLength={5000} value={bookingNotes} onChange={(event) => setBookingNotes(event.target.value)} placeholder="Annotazioni per questo noleggio (facoltative)" /></label>}
-      </div>
+      </CustomerNotes>}
       </fieldset>
       {sale?<SaleCheckout token={token} locationId={locationId} locationName={locationName} customer={selected} phoneComplete={phoneComplete} customerSaving={saving} onBusyChange={setConfirming} onPendingChange={setSalePending} onConfirmed={setSavedSale} beforeConfirm={async()=>{const controller=new AbortController();saveRequest.current=controller;await updateContacts(controller);}}/>:<>
       <RentalEquipmentSection startsOn={period.starts_on} endsOn={period.ends_on} token={token} locationId={locationId} locationName={locationName} selected={equipment} onAdd={(item) => setEquipment((current) => current.some((entry) => entry.id === item.id) ? (item.is_generic?current.map(entry=>entry.id===item.id?{...entry,quantity:(entry.quantity||1)+1}:entry):current) : [...current, item])} onRemove={(id) => setEquipment((current) => current.flatMap(item=>item.id!==id?[item]:item.is_generic&&(item.quantity||1)>1?[{...item,quantity:(item.quantity||1)-1}]:[]))} />

@@ -56,7 +56,7 @@ export function ReturnPaymentDialog({ booking, token, locationId, onClose, onSav
           <label className="rental-form-wide">Note pagamento<textarea maxLength={5000} value={notes} onChange={(event) => { setNotes(event.target.value); edited(); }} /></label>
         </fieldset>
         {!valid && amount && <p className="rental-form-hint">Indica un importo positivo non superiore al saldo, con massimo due decimali, un metodo e una data validi.</p>}
-        <p className="rental-form-hint">Il saldo completo sposta il noleggio in Tutto completato. Un pagamento parziale lo lascia in Da saldare.</p>
+        <p className="rental-form-hint">Il saldo completo sposta il noleggio in Completati. Un pagamento parziale lo lascia tra i noleggi da saldare.</p>
         {error && <p className="auth-error" role="alert">{error}</p>}
       </div>
       <div className="sale-dialog-footer"><button className="sales-button" type="button" onClick={onClose} disabled={saving}>Annulla</button><button className="sales-button sales-button-primary" type="submit" disabled={!valid || saving}><Banknote size={16} aria-hidden="true" />{saving ? 'Registrazione…' : 'Salva pagamento'}</button></div>

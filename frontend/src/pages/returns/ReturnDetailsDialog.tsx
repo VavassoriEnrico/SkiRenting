@@ -19,7 +19,7 @@ export function ReturnDetailsDialog({ booking, onClose, onRegister, onPay }: { b
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
     }}>
       <div className="sale-dialog-header">
-        <div><p className="sale-dialog-eyebrow">Scheda rientro</p><h2 id="return-dialog-title">Noleggio n. {booking.booking_number}</h2><p className="page-description">{booking.customer.first_name} {booking.customer.last_name}</p></div>
+        <div><p className="sale-dialog-eyebrow">Scheda rientro</p><h2 id="return-dialog-title">Noleggio n. {booking.booking_number}</h2></div>
         <button type="button" className="icon-button" aria-label="Chiudi scheda rientro" onClick={onClose} autoFocus><X size={20} aria-hidden="true" /></button>
       </div>
       <div className="sale-dialog-body">

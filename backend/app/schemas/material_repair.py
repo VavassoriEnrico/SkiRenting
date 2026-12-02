@@ -11,6 +11,7 @@ RepairType = Literal['edges','wax','edges_and_wax','other']
 class RepairCreate(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     repair_id: UUID
+    return_booking_id: UUID | None = None
     code: Annotated[str, StringConstraints(min_length=1,max_length=200)]
     repair_type: RepairType
     notes: str | None = Field(default=None,max_length=5000)

@@ -51,8 +51,10 @@ def get_children(client: httpx.Client, headers: list[dict]) -> tuple[list[dict],
 def get_due_headers(client: httpx.Client, location_id: UUID, due_on: date) -> list[dict]:
     return read_all(client, 'rental_bookings', {
         'select': HEADER_FIELDS, 'location_id': f'eq.{location_id}', 'deleted_at': 'is.null',
-        'ends_on': f'eq.{due_on.isoformat()}', 'status': 'in.(confirmed,preparing,active,completed)',
-        'order': 'booking_number,id',
+        'starts_on': f'lte.{due_on.isoformat()}', 'is_legacy':'eq.false',
+        'or': f'(ends_on.lte.{due_on.isoformat()},status.in.(active,completed))',
+        'status': 'in.(confirmed,preparing,active,completed)',
+        'order': 'ends_on,booking_number,id',
     })
 
 

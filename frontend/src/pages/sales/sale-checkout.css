@@ -8,3 +8,33 @@
 .sale-customer-overview { grid-template-columns: 1fr !important; }
 
 .sale-customer-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+.new-sale-page { max-width: 1400px; }
+.new-sale-page .rental-booking-sheet { background: #fff; box-shadow: none; }
+.new-sale-page .rental-customer-body { padding: 12px 0 0; }
+.new-sale-page .rental-customer-selected p { display: none; }
+.new-sale-page .rental-customer-selected { background: transparent; border: 0; padding-left: 0; }
+.sale-customer-extra { margin-top: 16px; }
+.sale-customer-notes { margin-top: 18px; }
+.sale-customer-notes > label { display: grid; gap: 8px; margin-bottom: 12px; color: #64748b; font-size: 0.8125rem; }
+.sale-customer-notes textarea { width: 100%; min-height: 72px; border: 1px solid #a78bda; border-radius: 8px; padding: 10px 12px; font: inherit; resize: vertical; }
+.new-sale-page .customer-document { margin: 10px 0 0; }
+.sale-stock-filters { margin-bottom: 16px; }
+.sale-checkout .rentals-filters { padding: 0 0 16px; }
+.sale-checkout .rentals-table { min-width: 760px; }
+.sale-checkout .rentals-table td { vertical-align: middle; }
+.sale-checkout-notes { margin-top: 24px; }
+.sale-checkout-notes textarea { width: 100%; min-height: 80px; resize: vertical; }
+.sale-checkout-final-row { display: grid; grid-template-columns: minmax(160px,1fr) minmax(220px,1fr) auto; align-items: end; gap: 24px; }
+.sale-checkout-total { display: flex; flex-direction: column; gap: 6px; color: #64748b; font-size: 0.875rem; }
+.sale-checkout-total strong { color: #7c3aed; font-size: 1.75rem; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sale-checkout-payment { display: grid; gap: 12px; }
+.sale-checkout-payment label { display: grid; gap: 8px; color: #64748b; font-size: 0.8125rem; }
+.sale-checkout-final-row > .sales-button { min-height: 46px; }
+@media (max-width: 1100px) {
+  .sale-checkout-final-row { grid-template-columns: 1fr 1fr; gap: 18px; }
+  .sale-checkout-final-row > .sales-button { grid-column: 1 / -1; }
+}
+@media (max-width: 580px) {
+  .sale-checkout-final-row { grid-template-columns: 1fr; }
+}

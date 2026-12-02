@@ -51,7 +51,7 @@ export function ReturnRegistrationDialog({ token, locationId, onClose, onSaved, 
     <form onSubmit={submit}>
       <div className="sale-dialog-body"><p>Inserisci i codici degli esemplari riconsegnati, uno dopo l’altro. Premi Invio per registrare ogni rientro.</p>
         {context && <p className="return-registration-note">Il codice 1 registra i bastoncini del noleggio n. {context.booking_number} · {context.customer.first_name} {context.customer.last_name}.</p>}
-        <label className="return-code-label">Codice materiale<input ref={codeInput} autoFocus required maxLength={200} autoComplete="off" autoCapitalize="none" spellCheck={false} value={code} disabled={saving} onChange={(event) => { setCode(event.target.value); setRequestId(crypto.randomUUID()); setError(''); }} placeholder="Scansiona o scrivi il codice" /></label>
+        <label className="return-code-label">Codice materiale<input ref={codeInput} autoFocus required maxLength={200} autoComplete="off" autoCapitalize="characters" spellCheck={false} value={code} disabled={saving} onChange={(event) => { setCode(event.target.value.toUpperCase()); setRequestId(crypto.randomUUID()); setError(''); }} placeholder="Scansiona o scrivi il codice" /></label>
         {error && <p className="auth-error" role="alert">{error}</p>}
         {latest && <div className="return-latest-booking"><p role="status">Articolo {lastCode} rientrato. Puoi inserire il prossimo codice.</p><h3>Noleggio n. {latest.booking_number}</h3><ReturnBookingDetails booking={latest} /></div>}
       </div>

@@ -16,6 +16,7 @@ class CustomerBookingRead(BaseModel):
     ends_on: date
     total: Decimal | None
     paid_amount: Decimal
+    balance: Decimal | None = None
     is_legacy: bool = False
     legacy_code: str | None = None
 

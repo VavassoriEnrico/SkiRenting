@@ -22,7 +22,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
-async function open() { const view = render(<ReturnsPage />); await screen.findByText('Mario Rossi'); return view; }
+async function open(filter?:string) { const view = render(<ReturnsPage />); if(filter)fireEvent.click(within(screen.getByRole('group',{name:'Stato dei rientri'})).getByRole('button',{name:filter})); await screen.findByText('Mario Rossi'); return view; }
 
 describe('Rientri reali previsti oggi', () => {
   it('loads the selected site, shows the server day and partial returns without other day filters', async () => {
@@ -52,7 +52,7 @@ describe('Rientri reali previsti oggi', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Noleggio n. 126' })).toBeTruthy();
     expect(within(dialog).getByText('Riconsegna nel pomeriggio')).toBeTruthy();
-    expect(within(dialog).getByText('Codice H002')).toBeTruthy();
+    expect(within(dialog).getByRole('rowheader',{name:'H002'})).toBeTruthy();
     expect(within(dialog).getByText('Da restituire')).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Registra rientro' })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Chiudi scheda rientro' }));
@@ -63,10 +63,10 @@ describe('Rientri reali previsti oggi', () => {
     mocks.get.mockRejectedValueOnce(new Error('Errore rientri'));
     render(<ReturnsPage />);
     await screen.findByRole('alert');
-    expect(screen.queryByText('Nessun rientro previsto oggi')).toBeNull();
+    expect(screen.queryByText('Nessun rientro o saldo da gestire')).toBeNull();
     mocks.get.mockResolvedValue({ ...response, bookings: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Riprova' }));
-    await screen.findByText('Nessun rientro previsto oggi');
+    await screen.findByText('Nessun rientro o saldo da gestire');
     mocks.get.mockResolvedValue(response);
     fireEvent.click(screen.getByRole('button', { name: 'Aggiorna' }));
     await screen.findByText('Mario Rossi');
@@ -82,7 +82,7 @@ describe('Rientri reali previsti oggi', () => {
     mocks.auth.location = { id: 'site-b', name: 'Seconda sede' };
     mocks.get.mockResolvedValue({ ...response, bookings: [] });
     view.rerender(<ReturnsPage />);
-    await screen.findByText('Nessun rientro previsto oggi');
+    await screen.findByText('Nessun rientro o saldo da gestire');
     expect(signal.aborted).toBe(true);
     await act(async () => complete(response));
     await waitFor(() => expect(screen.queryByText('Mario Rossi')).toBeNull());
@@ -142,32 +142,36 @@ describe('Rientri reali previsti oggi', () => {
     expect(mocks.post.mock.calls.map((call) => call[2].code)).toEqual(['H002', '+001']);
   });
 
-  it('shows all three day sections and preserves completed bookings after refresh', async () => {
-    const yellow = { ...booking, id: 'yellow', booking_number: 127, items: booking.items.map((item) => ({ ...item, returned_at: '2026-11-21T10:00:00Z' })) };
+  it('uses three colored filters to show one group at a time and preserves the selection after refresh', async () => {
+    const yellow = { ...booking, id: 'yellow', booking_number: 127, items: booking.items.map(item=>({...item,returned_at:'2026-11-21T10:00:00Z'})) };
     const green = { ...yellow, id: 'green', booking_number: 128, status: 'completed', balance: '0', paid_amount: '60' };
     mocks.get.mockResolvedValue({ ...response, bookings: [partial, yellow, green] });
     render(<ReturnsPage />);
-    await screen.findByRole('button', { name: 'Apri scheda rientro 128' });
-    const redSection = screen.getByRole('region', { name: 'Materiale da restituire' });
-    const yellowSection = screen.getByRole('region', { name: 'Da saldare' });
-    const greenSection = screen.getByRole('region', { name: 'Tutto completato' });
-    expect(within(redSection).getByRole('button', { name: 'Apri scheda rientro 126' })).toBeTruthy();
-    expect(within(yellowSection).getByRole('button', { name: 'Apri scheda rientro 127' })).toBeTruthy();
-    expect(within(greenSection).getByRole('button', { name: 'Apri scheda rientro 128' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Aggiorna' }));
-    await screen.findByRole('button', { name: 'Apri scheda rientro 128' });
-    expect(screen.getByRole('heading', { name: 'Da saldare' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Tutto completato' })).toBeTruthy();
+    await screen.findByRole('button',{name:'Apri scheda rientro 126'});
+    const filters=screen.getByRole('group',{name:'Stato dei rientri'});
+    expect(within(filters).getAllByRole('button')).toHaveLength(3);
+    expect(within(filters).getByRole('button',{name:'Da restituire'}).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button',{name:'Apri scheda rientro 127'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Apri scheda rientro 128'})).toBeNull();
+    fireEvent.click(within(filters).getByRole('button',{name:'Da saldare'}));
+    expect(screen.getByRole('button',{name:'Apri scheda rientro 127'})).toBeTruthy();
+    expect(screen.queryByRole('region',{name:'Materiale ancora da restituire'})).toBeNull();
+    fireEvent.click(within(filters).getByRole('button',{name:'Completati'}));
+    expect(screen.getByRole('button',{name:'Apri scheda rientro 128'})).toBeTruthy();
+    expect(screen.queryByRole('region',{name:'Tutto rientrato, da saldare'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Aggiorna'}));
+    await screen.findByRole('button',{name:'Apri scheda rientro 128'});
+    expect(within(filters).getByRole('button',{name:'Completati'}).getAttribute('aria-pressed')).toBe('true');
   });
 
   it.each([
-    ['40', '0', 'green', 'Tutto completato'],
-    ['10', '30', 'yellow', 'Da saldare'],
+    ['40', '0', 'green', 'Completati'],
+    ['10', '30', 'yellow', 'Tutto rientrato, da saldare'],
   ])('records a payment of %s and moves the booking to %s', async (amount, balance, color, section) => {
     const yellow = { ...booking, items: booking.items.map((item) => ({ ...item, returned_at: '2026-11-21T10:00:00Z' })) };
     const updated = { ...yellow, balance, paid_amount: balance === '0' ? '60' : '30', status: balance === '0' ? 'completed' : 'active' };
     mocks.get.mockResolvedValue({ ...response, bookings: [yellow] });
-    await open();
+    await open('Da saldare');
     fireEvent.click(screen.getByRole('button', { name: 'Registra pagamento noleggio 125' }));
     expect((screen.getByLabelText('Importo ricevuto (€)') as HTMLInputElement).value).toBe('40');
     fireEvent.change(screen.getByLabelText('Importo ricevuto (€)'), { target: { value: amount } });
@@ -189,7 +193,7 @@ describe('Rientri reali previsti oggi', () => {
   it('rejects invalid amounts and reuses the payment ID on retry', async () => {
     const yellow = { ...booking, items: booking.items.map((item) => ({ ...item, returned_at: '2026-11-21T10:00:00Z' })) };
     mocks.get.mockResolvedValue({ ...response, bookings: [yellow] });
-    await open();
+    await open('Da saldare');
     fireEvent.click(screen.getByRole('button', { name: 'Apri scheda rientro 125' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Registra pagamento' }));
     fireEvent.change(screen.getByLabelText('Metodo di pagamento'), { target: { value: 'Contanti' } });
@@ -233,4 +237,18 @@ it('returns generic poles only with the booking selected in the details', async 
   fireEvent.click(screen.getByRole('button', { name: 'Conferma rientro' }));
   await waitFor(() => expect(mocks.post).toHaveBeenCalledWith('/locations/site-a/rental-returns', 'token',
     { request_id: expect.any(String), code: '1', booking_id: booking.id }, expect.any(AbortSignal)));
+});
+
+it('highlights overdue rentals and starts a return directly from the row with its booking context',async()=>{
+  const overdue={...booking,ends_on:'2026-11-20'};
+  mocks.get.mockResolvedValue({...response,bookings:[overdue]});
+  await open();
+  const section=screen.getByRole('region',{name:'Materiale ancora da restituire'});
+  expect(within(section).getByText('In ritardo')).toBeTruthy();
+  fireEvent.click(within(section).getByRole('button',{name:'Registra rientro noleggio 125'}));
+  mocks.post.mockResolvedValue({...overdue,items:overdue.items.map(item=>({...item,returned_at:'2026-11-21T12:00:00Z'}))});
+  fireEvent.change(screen.getByLabelText('Codice materiale'),{target:{value:'1'}});
+  fireEvent.click(screen.getByRole('button',{name:'Conferma rientro'}));
+  await waitFor(()=>expect(mocks.post).toHaveBeenCalledWith('/locations/site-a/rental-returns','token',{
+    request_id:expect.any(String),code:'1',booking_id:booking.id},expect.any(AbortSignal)));
 });

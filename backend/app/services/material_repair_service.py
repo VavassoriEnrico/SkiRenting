@@ -1,3 +1,4 @@
+import json
 from uuid import UUID
 
 import httpx
@@ -15,6 +16,15 @@ def repair_error(error):
         code = body.get('code') if isinstance(body,dict) else None
         if code in ('PGRST202','PGRST205','42P01','42703'):
             return HTTPException(503,'Eseguire le query 018_material_repairs.sql e 019_material_repairs_workflow.sql in Supabase.')
+        if code=='P0001':
+            try:
+                details=json.loads(body.get('details') or '{}')
+                if details.get('code')=='repair_return_required':
+                    booking_id=str(UUID(details['booking_id']))
+                    return HTTPException(409,{'code':'repair_return_required','booking_id':booking_id,
+                        'message':"L'articolo è attualmente noleggiato, vuoi farlo rientrare per mandarlo in riparazione?"})
+            except (ValueError,TypeError,KeyError,AttributeError):
+                pass
         if code=='42501': return HTTPException(403,'Sede non autorizzata per le riparazioni.')
         if code=='P0002': return HTTPException(404,body.get('message','Articolo o riparazione non trovati.'))
         if code in ('P0001','23505'): return HTTPException(409,body.get('message','Riparazione già presente o articolo aggiornato.'))
@@ -35,7 +45,15 @@ def create_repair(client,user_id: UUID,location_id: UUID,data):
     try:
         return repository.create(client,location_id,data)
     except httpx.HTTPError as error:
-        raise repair_error(error) from error
+        failure=repair_error(error)
+        if failure.status_code==503 and isinstance(error,httpx.HTTPStatusError):
+            try:
+                missing=error.response.json().get('code') in ('PGRST202','PGRST205','42P01','42703')
+            except (ValueError,AttributeError):
+                missing=False
+            if missing:
+                failure=HTTPException(503,'Eseguire 041_repair_with_rental_return.sql in Supabase.')
+        raise failure from error
 
 
 def complete_repair(client,user_id: UUID,location_id: UUID,repair_id: UUID,item_id: UUID):

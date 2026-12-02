@@ -22,7 +22,7 @@ async function apiRequest<T>(path: string, token: string, signal?: AbortSignal, 
 
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw Object.assign(new Error(typeof body?.detail === 'string' ? body.detail : Array.isArray(body?.detail) ? 'Controlla i campi del modulo: uno o più valori non sono validi.' : 'Impossibile completare la richiesta.'), { status: response.status });
+    throw Object.assign(new Error(typeof body?.detail === 'string' ? body.detail : typeof body?.detail?.message === 'string' ? body.detail.message : Array.isArray(body?.detail) ? 'Controlla i campi del modulo: uno o più valori non sono validi.' : 'Impossibile completare la richiesta.'), { status: response.status, details: body?.detail });
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }

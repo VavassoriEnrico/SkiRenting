@@ -11,6 +11,7 @@ export type HistoryBooking = {
   customer: Customer; hotel: { id: string; name: string } | null;
   starts_on: string; ends_on: string; status: HistoryStatus; discount_percent: string | null;
   promotion_id?: string | null; promotion_name?: string | null; notes: string | null; created_by: string | null; created_at: string; updated_at: string;
+  last_returned_at?: string | null;
   item_count: number; returned_item_count: number; subtotal: string | null; discount_amount: string | null; total: string | null; paid_amount: string; balance: string | null;
   rental_formula?: 'single'|'pack'|'mixed';
 };
@@ -42,3 +43,5 @@ export function historyDuration(startsOn: string, endsOn: string) {
   const days = Math.round((Date.parse(`${endsOn}T00:00:00Z`) - Date.parse(`${startsOn}T00:00:00Z`)) / 86_400_000) + 1;
   return `${days} ${days === 1 ? 'giorno' : 'giorni'}`;
 }
+
+export const rentalIsPaid = (booking: HistoryBooking) => booking.balance != null && Number(booking.balance) <= 0;

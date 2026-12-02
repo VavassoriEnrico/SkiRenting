@@ -105,20 +105,21 @@ describe('Clienti', () => {
   });
 
   it('paginates the large directory and returns to the previous page after deleting the last row', async () => {
-    mocks.apiGet.mockResolvedValue(Array.from({length:51},(_,index)=>({ ...customers[0], id:String(index),first_name:`Persona ${index}`,last_name:'Test' })));
+    mocks.apiGet.mockResolvedValue(Array.from({length:11},(_,index)=>({ ...customers[0], id:String(index),first_name:`Persona ${index}`,last_name:'Test' })));
     render(<CustomersPage />); await screen.findByText('Persona 0');
-    expect(screen.queryByText('Persona 50')).toBeNull();
+    expect(within(screen.getByRole('table')).getAllByRole('rowheader')).toHaveLength(10);
+    expect(screen.queryByText('Persona 10')).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'Successivi'}));
-    fireEvent.click(screen.getByRole('button',{name:'Elimina cliente Persona 50 Test'}));
+    fireEvent.click(screen.getByRole('button',{name:'Elimina cliente Persona 10 Test'}));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Elimina cliente'}));
     await screen.findByText('Cliente eliminato dall’anagrafica.');
     expect(screen.getByText('Persona 0')).toBeTruthy();
-    expect(screen.queryByText('Persona 50')).toBeNull();
+    expect(screen.queryByText('Persona 10')).toBeNull();
   });
 
   it('opens the customer booking history from the row with count, dates and saved amounts', async () => {
     const bookings = [
-      { id:'recent',booking_number:130,location_id:'site-b',location_name:'Sede 2',starts_on:'2026-11-20',ends_on:'2026-11-22',total:'85.00',paid_amount:'50.00' },
+      { id:'recent',booking_number:130,location_id:'site-b',location_name:'Sede 2',starts_on:'2026-11-20',ends_on:'2026-11-22',total:'85.00',paid_amount:'50.00',balance:'35.00' },
       { id:'old',booking_number:110,location_id:'site-a',location_name:'Madesimo',starts_on:'2026-10-01',ends_on:'2026-10-02',total:'40.00',paid_amount:'40.00' },
     ];
     mocks.apiGet.mockImplementation((path:string) => Promise.resolve(path==='/customers' ? customers : { customer:customers[0],booking_count:2,bookings }));
@@ -133,7 +134,7 @@ describe('Clienti', () => {
     expect(within(rows[0]).getByText('22 nov 2026')).toBeTruthy();
     expect(within(rows[0]).getByText('3 giorni')).toBeTruthy();
     expect(within(rows[1]).getByText('2 giorni')).toBeTruthy();
-    expect(rows[0].textContent?.replace(/\s/g,'')).toContain('85,00€50,00€');
+    expect(rows[0].textContent?.replace(/\s/g,'')).toContain('85,00€50,00€35,00€');
     expect(within(dialog).getByText('Dalla più recente alla più vecchia')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button',{name:'Chiudi prenotazioni cliente'}));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -158,7 +159,7 @@ describe('Clienti', () => {
         ? { customer: customers[0], booking_count: 1, bookings: [booking] } : booking));
     render(<CustomersPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Apri cliente Nicolò Rossi' }));
-    const customerDialog = screen.getByRole('dialog', { name: 'Prenotazioni del cliente' });
+    const customerDialog = screen.getByRole('dialog', { name: 'Nicolò Rossi' });
     const openBooking = await within(customerDialog).findByRole('button', { name: `Apri noleggio ${isLegacy ? 'OLD-130' : '130'}` });
     fireEvent.click(isLegacy ? openBooking : openBooking.closest('tr')!);
     const detail = await screen.findByRole('dialog', { name: isLegacy ? 'Noleggio importato · OLD-130' : 'Noleggio n. 130' });
@@ -168,7 +169,7 @@ describe('Clienti', () => {
     expect(within(detail).getByText('Redster')).toBeTruthy();
     expect(within(detail).getByText('170 cm')).toBeTruthy();
     fireEvent.click(within(detail).getByRole('button', { name: 'Chiudi dettaglio noleggio' }));
-    expect(screen.getByRole('dialog', { name: 'Prenotazioni del cliente' })).toBe(customerDialog);
+    expect(screen.getByRole('dialog', { name: 'Nicolò Rossi' })).toBe(customerDialog);
     expect(within(customerDialog).getByText('1 prenotazione')).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: /Noleggio n\.|Noleggio importato/ })).toBeNull();
   });
@@ -297,7 +298,7 @@ it('sorts the entire customer list before pagination and returns to the first pa
   render(<CustomersPage />);
   await screen.findByText('Cliente 0');
   fireEvent.click(screen.getByRole('button', { name: 'Successivi' }));
-  expect(screen.getByText('Cliente 50')).toBeTruthy();
+  expect(screen.getByText('Cliente 10')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Ordina per'), { target: { value: 'booking_count' } });
   expect(screen.getByText('Cliente 0')).toBeTruthy();
   expect(screen.queryByText('Cliente 50')).toBeNull();
@@ -314,14 +315,38 @@ it('deletes a booking from the customer sheet and updates both counts without cl
     ? [{ ...customers[0], booking_count: 1 }] : { customer: customers[0], booking_count: 1, bookings: [booking] }));
   render(<CustomersPage />);
   fireEvent.click(await screen.findByRole('button', { name: 'Apri cliente Nicolò Rossi' }));
-  const sheet = screen.getByRole('dialog', { name: 'Prenotazioni del cliente' });
+  const sheet = screen.getByRole('dialog', { name: 'Nicolò Rossi' });
   fireEvent.click(await within(sheet).findByRole('button', { name: 'Elimina prenotazione 99' }));
   expect(mocks.apiDelete).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole('dialog', { name: 'Elimina prenotazione' })).getByRole('button', { name: 'Elimina prenotazione' }));
   await within(sheet).findByText('0 prenotazioni');
   expect(mocks.apiDelete).toHaveBeenCalledWith('/locations/site-b/rental-bookings/to-delete', 'token', expect.any(AbortSignal));
-  expect(screen.getByRole('dialog', { name: 'Prenotazioni del cliente' })).toBe(sheet);
+  expect(screen.getByRole('dialog', { name: 'Nicolò Rossi' })).toBe(sheet);
   expect(within(sheet).queryByText('N° 99')).toBeNull();
   const directory = screen.getByRole('table', { name: /Anagrafica clienti/ });
   expect(within(directory).getByText('0')).toBeTruthy();
+});
+
+
+it('edits a customer from the profile and refreshes both contacts and the directory without closing the sheet',async()=>{
+  const bookings=[{id:'booking',booking_number:1,location_id:'site-a',location_name:'Madesimo',starts_on:'2026-11-20',ends_on:'2026-11-21',total:'40',paid_amount:'10',balance:'30'}];
+  mocks.apiGet.mockImplementation((path:string)=>Promise.resolve(path==='/customers'?customers:{customer:customers[0],booking_count:1,bookings}));
+  mocks.apiPatch.mockResolvedValue({...customers[0],email:'nuova@example.test',phone:'333555777'});
+  render(<CustomersPage/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Apri cliente Nicolò Rossi'}));
+  const sheet=screen.getByRole('dialog',{name:'Nicolò Rossi'});
+  await within(sheet).findByText('1 prenotazione');
+  expect(within(sheet).getByRole('columnheader',{name:'Residuo'})).toBeTruthy();
+  fireEvent.click(within(sheet).getByRole('button',{name:'Modifica'}));
+  const editor=screen.getByRole('dialog',{name:'Modifica cliente'});
+  fireEvent.change(within(editor).getByLabelText('Email'),{target:{value:'nuova@example.test'}});
+  fireEvent.change(within(editor).getByLabelText('Telefono'),{target:{value:'333555777'}});
+  fireEvent.click(within(editor).getByRole('button',{name:'Salva modifiche'}));
+  await within(sheet).findByText('Cliente aggiornato.');
+  expect(within(sheet).getByText('nuova@example.test')).toBeTruthy();
+  expect(within(sheet).getByText('333555777')).toBeTruthy();
+  expect(screen.queryByRole('dialog',{name:'Modifica cliente'})).toBeNull();
+  const directory=screen.getByRole('table',{name:/Anagrafica clienti/});
+  expect(within(directory).getByText('nuova@example.test')).toBeTruthy();
+  expect(within(directory).getByText('333555777')).toBeTruthy();
 });

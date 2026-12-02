@@ -53,7 +53,9 @@ def enrich(headers: list[dict], items: list[dict], payments: list[dict], details
         )
         row = {**header, 'item_count': len(booking_items),
                'rental_formula': 'mixed' if has_pack and has_single else 'pack' if has_pack else 'single',
-               'returned_item_count': sum(item['returned_at'] is not None for item in booking_items), 'subtotal': subtotal,
+               'returned_item_count': sum(item['returned_at'] is not None for item in booking_items),
+               'last_returned_at': max((datetime.fromisoformat(item['returned_at']) for item in booking_items if item['returned_at']), default=None),
+               'subtotal': subtotal,
                'discount_amount': subtotal - total, 'total': total, 'paid_amount': paid, 'balance': total - paid}
         if details:
             row.update(items=booking_items, payments=booking_payments)
@@ -124,10 +126,19 @@ def read_today_returns(client: httpx.Client, user_id: UUID, location_id: UUID):
         by_booking = defaultdict(list)
         for item in items:
             by_booking[item['booking_id']].append(item)
+        paid_today={payment['booking_id'] for payment in payments
+                    if datetime.fromisoformat(payment['created_at']).astimezone(ZoneInfo('Europe/Rome')).date()==today}
         bookings = []
         for header in enrich(headers, items, payments, details=False):
             booking_items = by_booking[header['id']]
-            if booking_items:
+            if not booking_items:
+                continue
+            pending=header['returned_item_count']<header['item_count']
+            returned_at=header.get('last_returned_at')
+            returned_today=returned_at is not None and returned_at.astimezone(ZoneInfo('Europe/Rome')).date()==today
+            # I ritardi e i saldi aperti rimangono visibili anche nei giorni successivi.
+            if ((pending and header['ends_on']<=today.isoformat())
+                or (not pending and (header['balance']>0 or returned_today or header['id'] in paid_today or header['ends_on']==today.isoformat()))):
                 bookings.append({**header, 'items': booking_items})
         return {'due_on': today, 'bookings': bookings}
     except httpx.HTTPError as error:
@@ -173,6 +184,15 @@ def read_report(client, user_id, location_id, view, rental_kind, season_id, from
         rows = enrich(headers, items, payments, details=True)
         def closed(row):
             return row.get('is_legacy') or row['status'] in ('completed','imported') or (row['item_count']>0 and row['returned_item_count']==row['item_count'])
-        return [row for row in rows if view=='all' or bool(closed(row))==(view=='history')]
+        today=current_return_date()
+        def current(row):
+            if row.get('is_legacy') or row['status'] in ('cancelled','imported'):
+                return False
+            returned=row.get('last_returned_at')
+            returned_today=(row['item_count']>0 and row['returned_item_count']==row['item_count']
+                            and returned is not None and returned.astimezone(ZoneInfo('Europe/Rome')).date()==today)
+            return (row['starts_on']==today.isoformat() or returned_today
+                    or (not closed(row) and row['item_count']>0 and row['starts_on']<=today.isoformat()))
+        return [row for row in rows if view=='all' or (closed(row) if view=='history' else current(row))]
     except httpx.HTTPError as error:
         raise history_error(error) from error

@@ -38,6 +38,7 @@ class HistoryBookingRead(BaseModel):
     item_count: int
     rental_formula: Literal['single','pack','mixed'] = 'single'
     returned_item_count: int
+    last_returned_at: datetime | None = None
     subtotal: Decimal | None
     discount_amount: Decimal | None
     total: Decimal | None

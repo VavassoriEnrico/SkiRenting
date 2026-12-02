@@ -52,5 +52,5 @@ it('is available in the shared dialog used by current rentals and history',async
   render(<RentalHistoryDialog id="booking" locationId="site" locationName="Madesimo" token="token" onClose={()=>{}}/>);
   const button=await screen.findByRole('button',{name:'Scarica scheda noleggio'});
   fireEvent.click(button);await waitFor(()=>expect(mocks.download).toHaveBeenCalledWith(details,'Madesimo'));
-  expect(mocks.get).toHaveBeenCalledTimes(2);
+  expect(mocks.get.mock.calls.filter(([path])=>!String(path).endsWith('/exchanges'))).toHaveLength(2);
 });

@@ -24,9 +24,10 @@ def open_for_items(client: httpx.Client, items: list[dict]):
 
 
 def create(client: httpx.Client, location_id: UUID, data):
-    response = client.post('/rest/v1/rpc/skirenting_create_material_repair',json={
+    response = client.post('/rest/v1/rpc/skirenting_create_repair_with_return',json={
         'p_location_id':str(location_id),'p_repair_id':str(data.repair_id),'p_code':data.code,
         'p_repair_type':data.repair_type,'p_notes':data.notes,
+        'p_return_booking_id':str(data.return_booking_id) if data.return_booking_id else None,
     })
     response.raise_for_status()
     return response.json()

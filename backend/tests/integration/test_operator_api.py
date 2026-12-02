@@ -152,6 +152,12 @@ def api(monkeypatch):
                 statuses = request.url.params['status']
                 assert statuses in ('in.(completed,cancelled)', 'in.(confirmed,preparing,active,completed)', 'in.(completed,cancelled,imported)')
                 rows = [r for r in rows if r['status'] in statuses[4:-1].split(',')]
+            if 'starts_on' in request.url.params:
+                assert request.url.params['starts_on'].startswith('lte.')
+                today=request.url.params['starts_on'][4:]
+                assert request.url.params['or']==f'(ends_on.lte.{today},status.in.(active,completed))'
+                rows=[row for row in rows if row['starts_on']<=today and (row['ends_on']<=today or row['status'] in ('active','completed'))]
+                rows=sorted(rows,key=lambda row:(row['ends_on'],row['booking_number'],row['id']))
             if 'ends_on' in request.url.params:
                 rows = [r for r in rows if request.url.params['ends_on'] == f"eq.{r['ends_on']}"]
             offset = int(request.url.params["offset"])
@@ -415,6 +421,24 @@ def api(monkeypatch):
                 "id": USER_ID, "category_id": LOCATION_A, "group_id": LOCATION_A,
                 "variant_id": LOCATION_A, "code": body["p_data"]["code"],
             })
+        if request.url.path == '/rest/v1/rpc/skirenting_exchange_rental_item':
+            body=json.loads(request.content)
+            state['exchange_payload']=body
+            if state.get('exchange_error'):
+                return httpx.Response(400,json={'code':state['exchange_error'],'message':'Cambio non consentito'})
+            return httpx.Response(200,json={'booking_id':body['p_booking_id']})
+        if request.url.path == '/rest/v1/rental_item_exchanges':
+            if state.get('exchange_history_error'):
+                return httpx.Response(404,json={'code':state['exchange_history_error']})
+            rows=state.get('exchanges',[])
+            if 'old_inventory_id' in request.url.params:
+                rows=[row for row in rows if request.url.params['old_inventory_id']==f"eq.{row['old_inventory_id']}"
+                      and not row['booking'].get('deleted_at') and row['booking']['status']!='cancelled']
+            else:
+                rows=[row for row in rows if request.url.params['booking_id']==f"eq.{row['booking_id']}"
+                      and request.url.params['location_id']==f"eq.{row['location_id']}"]
+            offset=int(request.url.params['offset'])
+            return httpx.Response(200,json=rows[offset:offset+300])
         if request.url.path == '/rest/v1/material_repairs':
             if request.url.params.get('status') == 'eq.completed':
                 assert request.method == 'GET'
@@ -424,7 +448,7 @@ def api(monkeypatch):
                 offset=int(request.url.params['offset'])
                 return httpx.Response(200,json=rows[offset:offset+300])
             if state.get('repair_error'):
-                return httpx.Response(400,json={'code':state['repair_error'],'message':'Riparazione non disponibile'})
+                return httpx.Response(400,json={'code':state['repair_error'],'message':'Riparazione non disponibile','details':state.get('repair_error_details')})
             assert request.url.params['status'] == 'eq.in_progress'
             rows = [r.copy() for r in state.get('repairs',[]) if r.get('status','in_progress')=='in_progress']
             if 'rental_inventory_id' in request.url.params:
@@ -437,12 +461,12 @@ def api(monkeypatch):
                 for row in rows: row['item'] = items[row['rental_inventory_id']]
             offset = int(request.url.params['offset'])
             return httpx.Response(200,json=rows[offset:offset+300])
-        if request.url.path in ('/rest/v1/rpc/skirenting_create_material_repair','/rest/v1/rpc/skirenting_complete_material_repair'):
+        if request.url.path in ('/rest/v1/rpc/skirenting_create_material_repair','/rest/v1/rpc/skirenting_create_repair_with_return','/rest/v1/rpc/skirenting_complete_material_repair'):
             data = json.loads(request.content)
             state['repair_payload'] = data
             if state.get('repair_error'):
-                return httpx.Response(400,json={'code':state['repair_error'],'message':'Riparazione non disponibile'})
-            if request.url.path.endswith('create_material_repair'):
+                return httpx.Response(400,json={'code':state['repair_error'],'message':'Riparazione non disponibile','details':state.get('repair_error_details')})
+            if request.url.path.endswith(('create_material_repair','create_repair_with_return')):
                 item = next(i for i in state['items'] if i['code']==data['p_code'])
                 item['status'] = 'maintenance'
                 state.setdefault('repairs',[]).append({'id':data['p_repair_id'],'rental_inventory_id':item['id'],
@@ -1379,10 +1403,11 @@ def test_today_returns_filters_date_status_and_outstanding_items(api, monkeypatc
     assert response.status_code == 200
     body = response.json()
     assert body['due_on'] == '2026-11-21'
-    assert [row['id'] for row in body['bookings']] == [header['id'] for header in [*bookings[:3], *bookings[6:8]]]
-    assert len(body['bookings'][2]['items']) == 2
-    assert body['bookings'][2]['items'][0]['returned_at'] is not None
-    assert body['bookings'][2]['items'][1]['returned_at'] is None
+    assert [row['id'] for row in body['bookings']] == [header['id'] for header in [bookings[3],*bookings[:3], *bookings[6:8]]]
+    partial=next(row for row in body['bookings'] if row['id']==bookings[2]['id'])
+    assert len(partial['items']) == 2
+    assert partial['items'][0]['returned_at'] is not None
+    assert partial['items'][1]['returned_at'] is None
     assert all(r.method == 'GET' for r in state['requests'])
 
 
@@ -1398,7 +1423,7 @@ def test_today_returns_security_empty_errors_and_pagination(api, monkeypatch):
     state['history_error'] = 'PGRST205'
     assert client.get(path, headers=HEADERS).status_code == 503
     state.pop('history_error')
-    state['bookings'] = [{**history_header(i + 1), 'ends_on': '2026-11-21'} for i in range(305)]
+    state['bookings'] = [{**history_header(i + 1), 'starts_on':'2026-11-01', 'ends_on': '2026-11-21'} for i in range(305)]
     state['history_items'] = [history_children(h['id'])[0][0] for h in state['bookings']]
     state['history_items'] += [{**state['history_items'][0], 'id': str(UUID(int=10000 + i))} for i in range(1005)]
     response = client.get(path, headers=HEADERS)
@@ -1578,6 +1603,7 @@ def test_customer_bookings_are_scoped_ordered_and_use_saved_prices(api):
     assert [row['id'] for row in body['bookings']] == [newer['id'],older['id']]
     assert body['bookings'][0]['total'] == '85.00'
     assert body['bookings'][0]['paid_amount'] == '50'
+    assert body['bookings'][0]['balance'] == '35.00'
     assert body['bookings'][0]['location_name'] == 'Sede 2'
     assert body['customer']['first_name'] == 'Mario'
     assert all(r.method=='GET' for r in state['requests'])
@@ -1653,7 +1679,7 @@ def test_repairs_authorization_validation_and_errors(api,code,status):
     state['repair_error'] = code
     response = client.post(path,headers=HEADERS,json=data)
     assert response.status_code == status
-    if code=='PGRST202': assert '019_material_repairs_workflow.sql' in response.json()['detail']
+    if code=='PGRST202': assert '041_repair_with_rental_return.sql' in response.json()['detail']
 
 
 def test_general_inventory_reads_every_authorized_site_and_unit_with_repairs(api):
@@ -2668,10 +2694,12 @@ def test_rental_report_returns_bulk_details_and_filters_cancelled_period_and_kin
     assert [row['booking_number'] for row in seasonal_response.json()]==[5]
 
 
-def test_rental_report_separates_current_and_history(api):
+def test_rental_report_separates_current_and_history(api,monkeypatch):
+    from datetime import date
+    monkeypatch.setattr('app.services.rental_history_service.current_return_date',lambda:date(2026,12,2))
     client,state=api
     state['bookings']=[history_header(1),history_header(2,'completed')]
-    state['history_items']=[];state['history_payments']=[]
+    state['history_items'],state['history_payments']=history_children(state['bookings'][0]['id'])
     for view,expected in [('current',[1]),('history',[2])]:
         response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view={view}',headers=HEADERS)
         assert response.status_code==200
@@ -2719,3 +2747,159 @@ def test_rental_report_reads_all_pages_and_batches_children_instead_of_one_reque
     assert all(len(row['items'])==2 and len(row['payments'])==2 for row in response.json())
     requests=[r for r in state['requests'] if r.url.path in ('/rest/v1/rental_booking_items','/rest/v1/rental_payments')]
     assert len(requests)<30
+
+
+def test_exchange_api_preserves_booking_and_passes_expected_inventory_ids(api):
+    client,state=api
+    header=history_header()
+    state['bookings']=[header]
+    state['history_items'],state['history_payments']=history_children(header['id'])
+    item=state['history_items'][0]
+    body={'request_id':str(UUID(int=80001)),'old_inventory_id':USER_ID,'new_inventory_id':str(UUID(int=80002))}
+    path=f"/api/v1/locations/{LOCATION_A}/rental-bookings/{header['id']}/items/{item['id']}/exchange"
+    response=client.post(path,headers=HEADERS,json=body)
+    assert response.status_code==200
+    assert response.json()['total']=='85.00' and response.json()['paid_amount']=='50'
+    assert state['exchange_payload']=={'p_location_id':LOCATION_A,'p_booking_id':header['id'],'p_item_id':item['id'],
+        'p_old_inventory_id':USER_ID,'p_new_inventory_id':body['new_inventory_id'],'p_request_id':body['request_id']}
+    assert len([r for r in state['requests'] if r.method=='POST'])==1
+
+
+@pytest.mark.parametrize('code,status',[('PGRST202',503),('P0001',409),('42501',403),('P0002',404),('22023',422),('40P01',409)])
+def test_exchange_api_maps_conflicts_and_missing_migration(api,code,status):
+    client,state=api
+    state['exchange_error']=code
+    path=f'/api/v1/locations/{LOCATION_A}/rental-bookings/{USER_ID}/items/{USER_ID}/exchange'
+    body={'request_id':USER_ID,'old_inventory_id':USER_ID,'new_inventory_id':LOCATION_A}
+    response=client.post(path,headers=HEADERS,json=body)
+    assert response.status_code==status
+    if code=='PGRST202':assert '040_rental_item_exchanges.sql' in response.json()['detail']
+
+
+def test_exchange_api_checks_auth_and_shape_before_rpc(api):
+    client,state=api
+    path=f'/api/v1/locations/{LOCATION_A}/rental-bookings/{USER_ID}/items/{USER_ID}/exchange'
+    body={'request_id':USER_ID,'old_inventory_id':USER_ID,'new_inventory_id':LOCATION_A}
+    assert client.post(path,json=body).status_code==401
+    assert client.post(path.replace(LOCATION_A,UNASSIGNED_LOCATION,1),headers=HEADERS,json=body).status_code==403
+    assert client.post(path,headers=HEADERS,json={**body,'amount':0}).status_code==422
+    assert client.post(path,headers=HEADERS,json={**body,'request_id':'invalid'}).status_code==422
+    assert not any(r.method=='POST' for r in state['requests'])
+
+
+def test_exchange_history_and_usage_include_original_units_without_double_counting(api):
+    client,state=api
+    header=history_header()
+    header.update(starts_on='2000-01-01',created_at='2000-01-01T10:00:00Z')
+    item=rental_item(0)
+    state['items']=[item]
+    line=history_children(header['id'])[0][0]
+    previous={**line,'rental_inventory_id':item['id'],'delivered_at':'2000-01-01T11:00:00Z','returned_at':'2000-01-02T11:00:00Z'}
+    event={'id':str(UUID(int=80003)),'booking_id':header['id'],'booking_item_id':line['id'],'location_id':LOCATION_A,
+           'old_inventory_id':item['id'],'new_inventory_id':LOCATION_B,'created_at':'2000-01-02T11:00:00Z',
+           'previous_item':previous,'replacement_item':{**line,'rental_inventory_id':LOCATION_B},'booking':header}
+    state['exchanges']=[event,{**event,'id':str(UUID(int=80004))}]
+    response=client.get(f"/api/v1/locations/{LOCATION_A}/rental-bookings/{header['id']}/exchanges",headers=HEADERS)
+    assert response.status_code==200 and len(response.json())==2
+    response=client.get(f"/api/v1/locations/{LOCATION_A}/rental-inventory/{item['id']}",headers=HEADERS)
+    assert response.status_code==200
+    assert response.json()['statistics']['rental_count']==1
+    assert response.json()['statistics']['rentals_since_last_repair']==1
+    state['exchange_history_error']='PGRST205'
+    assert client.get(f"/api/v1/locations/{LOCATION_A}/rental-inventory/{item['id']}",headers=HEADERS).status_code==200
+
+
+def test_current_rental_report_includes_actual_today_returns_and_excludes_future_bookings(api,monkeypatch):
+    from datetime import date
+    monkeypatch.setattr('app.services.rental_history_service.current_return_date',lambda:date(2026,12,2))
+    client,state=api
+    state['bookings']=[
+        {**history_header(1),'starts_on':'2026-12-02'},
+        {**history_header(2),'ends_on':'2026-12-02'},
+        {**history_header(3),'starts_on':'2026-11-01','ends_on':'2026-11-03'},
+        history_header(4,'completed'),
+        history_header(5,'active'),
+        history_header(6,'completed'),
+        {**history_header(7),'starts_on':'2026-12-03'},
+        {**history_header(8,'cancelled'),'starts_on':'2026-12-02'},
+    ]
+    items=[]
+    for header in state['bookings']:
+        children,_=history_children(header['id'])
+        for child in children:
+            child['id']=str(UUID(int=10000+len(items)))
+            if header['booking_number'] in (4,5):
+                child['returned_at']='2026-12-01T23:30:00Z'
+            if header['booking_number']==6:
+                child['returned_at']='2026-12-01T12:00:00Z'
+            items.append(child)
+    state['history_items']=items
+    response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view=current',headers=HEADERS)
+    assert response.status_code==200
+    assert [row['booking_number'] for row in response.json()]==[1,2,3,4,5]
+    returned=[row for row in response.json() if row['booking_number']==4][0]
+    assert returned['last_returned_at']=='2026-12-01T23:30:00Z'
+    history=client.get(f'/api/v1/locations/{LOCATION_A}/rental-report?view=history',headers=HEADERS)
+    assert [row['booking_number'] for row in history.json()]==[4,5,6]
+    ordinary=client.get(f'/api/v1/locations/{LOCATION_A}/rental-bookings?scope=all',headers=HEADERS)
+    assert ordinary.status_code==200
+    assert next(row for row in ordinary.json() if row['booking_number']==4)['last_returned_at']=='2026-12-01T23:30:00Z'
+
+
+def test_returns_keeps_overdue_and_old_balances_and_completed_today_but_excludes_old_settled_and_future(api,monkeypatch):
+    from datetime import date
+    monkeypatch.setattr('app.services.rental_history_service.current_return_date',lambda:date(2026,11,21))
+    client,state=api
+    bookings=[];items=[];payments=[]
+    # id, scadenza, rientro effettivo, saldato, registrazione del saldo
+    cases=[
+        (1,'2026-11-20',None,False,None),
+        (2,'2026-11-10','2026-11-10T10:00:00Z',False,None),
+        (3,'2026-11-25','2026-11-20T23:30:00Z',True,'2026-11-20T12:00:00Z'),
+        (4,'2026-11-10','2026-11-10T10:00:00Z',True,'2026-11-10T12:00:00Z'),
+        (5,'2026-11-25',None,False,None),
+        (6,'2026-11-10','2026-11-10T10:00:00Z',True,'2026-11-21T12:00:00Z'),
+    ]
+    for number,end,returned,settled,paid_at in cases:
+        header={**history_header(number,'completed' if settled else 'active'),'starts_on':'2026-11-01','ends_on':end}
+        bookings.append(header)
+        line=history_children(header['id'])[0][0]
+        items.append({**line,'id':str(UUID(int=20000+number)),'returned_at':returned})
+        if settled:
+            payment=history_children(header['id'])[1][0]
+            payments.append({**payment,'id':str(UUID(int=21000+number)),'amount':'34','paid_at':paid_at,'created_at':paid_at})
+    state.update(bookings=bookings,history_items=items,history_payments=payments)
+    response=client.get(f'/api/v1/locations/{LOCATION_A}/rental-returns',headers=HEADERS)
+    assert response.status_code==200
+    rows=response.json()['bookings']
+    assert {row['booking_number'] for row in rows}=={1,2,3,6}
+    assert next(row for row in rows if row['booking_number']==2)['balance']=='34.00'
+    assert next(row for row in rows if row['booking_number']==6)['balance']=='0.00'
+    # I noleggi importati e quelli eliminati non tornano nelle attività quotidiane.
+    bookings[0]['deleted_at']='2026-11-21T11:00:00Z'
+    bookings[1]['is_legacy']=True
+    state['bookings']=bookings
+    rows=client.get(f'/api/v1/locations/{LOCATION_A}/rental-returns',headers=HEADERS).json()['bookings']
+    assert {row['booking_number'] for row in rows}=={3,6}
+
+
+def test_repair_creation_exposes_required_return_confirmation_and_forwards_the_exact_booking(api):
+    client,state=api
+    item=rental_item(0)
+    state['items']=[item]
+    path=f'/api/v1/locations/{LOCATION_A}/repairs'
+    data={'repair_id':USER_ID,'code':item['code'],'repair_type':'wax'}
+    state['repair_error']='P0001'
+    state['repair_error_details']=json.dumps({'code':'repair_return_required','booking_id':LOCATION_B})
+    response=client.post(path,headers=HEADERS,json=data)
+    assert response.status_code==409
+    assert response.json()['detail']=={'code':'repair_return_required','booking_id':LOCATION_B,
+        'message':"L'articolo è attualmente noleggiato, vuoi farlo rientrare per mandarlo in riparazione?"}
+    assert not state.get('repairs')
+    assert state['repair_payload']['p_return_booking_id'] is None
+    del state['repair_error']
+    response=client.post(path,headers=HEADERS,json={**data,'return_booking_id':LOCATION_B})
+    assert response.status_code==201
+    assert state['repair_payload']['p_return_booking_id']==LOCATION_B
+    assert state['repair_payload']['p_repair_id']==USER_ID
+    assert len(state['repairs'])==1

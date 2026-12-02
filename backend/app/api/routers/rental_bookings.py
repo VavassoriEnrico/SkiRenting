@@ -10,6 +10,9 @@ from app.services.rental_booking_service import confirm_booking, register_paymen
 from app.schemas.rental_history import HistoryBookingDetails, HistoryBookingRead, TodayReturnsRead, RentalReturnCreate
 from app.services.rental_history_service import read_history, read_today_returns, register_return, delete_booking, read_report
 
+from app.schemas.rental_exchange import RentalExchangeCreate, RentalExchangeRead
+from app.services import rental_exchange_service
+
 router = APIRouter(prefix='/locations', tags=['rental-bookings'])
 
 
@@ -79,3 +82,13 @@ def extension_quote(location_id: UUID, booking_id: UUID, data: ExtensionQuoteReq
 @router.post('/{location_id}/rental-bookings/{booking_id}/extensions', response_model=HistoryBookingDetails)
 def confirm_extension(location_id: UUID, booking_id: UUID, data: ExtensionConfirmRequest, user_id: CurrentUserId, client: SupabaseClient):
     return rental_extension_service.confirm(client,user_id,location_id,booking_id,data)
+
+
+@router.get('/{location_id}/rental-bookings/{booking_id}/exchanges', response_model=list[RentalExchangeRead])
+def list_item_exchanges(location_id: UUID, booking_id: UUID, user_id: CurrentUserId, client: SupabaseClient):
+    return rental_exchange_service.list_exchanges(client,user_id,location_id,booking_id)
+
+
+@router.post('/{location_id}/rental-bookings/{booking_id}/items/{item_id}/exchange', response_model=HistoryBookingDetails)
+def exchange_item(location_id: UUID, booking_id: UUID, item_id: UUID, data: RentalExchangeCreate, user_id: CurrentUserId, client: SupabaseClient):
+    return rental_exchange_service.exchange(client,user_id,location_id,booking_id,item_id,data)

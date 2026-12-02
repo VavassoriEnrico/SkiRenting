@@ -103,3 +103,31 @@ riguardano l’intero noleggio, non gli incassi delle sole date selezionate.
 Il dettaglio è letto in blocco tramite `GET /locations/{id}/rental-report`, senza
 nuove migrazioni. Importi e metodi mancanti dello storico sono indicati come tali.
 Esempio: [riepilogo noleggi](docs/modelli/riepilogo-noleggi-demo.pdf).
+
+## Sostituzioni nei noleggi
+
+Eseguire [040_rental_item_exchanges.sql](backend/sql/040_rental_item_exchanges.sql)
+dopo le migrazioni precedenti. Nella scheda di un noleggio iniziato, giornaliero o
+stagionale, **Sostituisci** permette di scegliere un esemplare della stessa
+categoria nella sede: ricerca e pagine da tre articoli. Sono esclusi materiale
+occupato nel periodo residuo, dismesso, non abilitato e con riparazioni aperte.
+
+La conferma libera il vecchio codice e assegna il nuovo in un'unica transazione,
+con controllo finale della disponibilità e protezione dalle doppie conferme.
+Scadenza, importi concordati, pack e pagamenti restano invariati. La scheda mostra
+le sostituzioni con data, ora ed entrambi i materiali. Il registro
+`rental_item_exchanges` conserva gli snapshot precedenti e alimenta i conteggi
+utilizzi dei vecchi esemplari; `rental_booking_items` mantiene le righe economiche
+correnti senza duplicare importi. Il codice generico dei bastoncini non richiede
+un cambio di esemplare. Noleggi futuri, conclusi e importati non sono modificabili
+con questa funzione.
+
+## Riparazioni e rientro dell'articolo
+
+La pagina Riparazioni consente sia l'invio sia il completamento manuale tramite
+**Segna riparato**. Per la conferma del rientro di un articolo ancora noleggiato,
+eseguire [041_repair_with_rental_return.sql](backend/sql/041_repair_with_rental_return.sql)
+dopo 040. Il backend richiede una conferma riferita al noleggio effettivo: il
+rientro del codice e l'apertura dell'intervento sono atomici e possono essere
+ritentati con lo stesso ID. Prezzi e pagamenti rimangono invariati. La funzione
+non crea altre tabelle e continua a usare `material_repairs` e il registro rientri.

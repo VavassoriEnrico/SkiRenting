@@ -1,7 +1,7 @@
 .rental-template-layout { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .rental-template-editor, .rental-template-preview { border: 1px solid #c4b5fd; border-radius: 14px; padding: 22px; background: white; min-width: 0; }
-.rental-template-page h2 { color: #7c3aed; font-size: 17px; margin: 0 0 16px; }
-.rental-template-editor label { display: grid; gap: 7px; font-size: 14px; margin: 18px 0; }
+.rental-template-page h2 { color: #7c3aed; font-size: 1.0625rem; margin: 0 0 16px; }
+.rental-template-editor label { display: grid; gap: 7px; font-size: 0.875rem; margin: 18px 0; }
 .rental-template-editor input, .rental-template-editor textarea { width: 100%; box-sizing: border-box; border: 1px solid #7c3aed; border-radius: 8px; padding: 10px 12px; font: inherit; resize: vertical; }
 .rental-template-preview iframe { width: 100%; min-height: 820px; border: 0; border-radius: 8px; background: #f3f0f8; }
 @media (max-width: 1000px) { .rental-template-layout { grid-template-columns: 1fr; } .rental-template-preview iframe { min-height: 680px; } }

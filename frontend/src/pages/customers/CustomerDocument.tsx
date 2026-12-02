@@ -6,7 +6,7 @@ import { CustomerDocumentCamera } from './CustomerDocumentCamera';
 type DocumentInfo = { url: string | null };
 const allowed = ['image/jpeg', 'image/png', 'image/webp'];
 
-export function CustomerDocument({ customerId, token }: { customerId: string; token: string }) {
+export function CustomerDocument({ customerId, token, minimal=false }: { customerId: string; token: string; minimal?:boolean }) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -62,7 +62,7 @@ export function CustomerDocument({ customerId, token }: { customerId: string; to
     }
   }
   return <div className="customer-document">
-    <button type="button" className="sales-button" aria-expanded={open} disabled={busy || loading} onClick={() => { setOpen(!open); setCameraOpen(false); if (!open) void load(); }}><Camera size={16} aria-hidden="true" />Foto documento</button>
+    <button type="button" className={minimal?'customer-document-toggle':'sales-button'} aria-expanded={open} disabled={busy || loading} onClick={() => { setOpen(!open); setCameraOpen(false); if (!open) void load(); }}><Camera size={16} aria-hidden="true" />Foto documento</button>
     {open && <div className="customer-document-body">
       {loading ? <p role="status">Caricamento documento…</p> : url ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt="Foto del documento del cliente" onError={() => setError('Anteprima non disponibile. Premi Aggiorna foto per riprovare.')} /></a> : !error && <p className="rental-form-hint">Nessuna foto documento caricata.</p>}
       {!cameraOpen && <button type="button" className="sales-button" disabled={busy || loading} onClick={() => { setError(''); setNotice(''); setDeleting(false); setCameraOpen(true); }}><Camera size={16} aria-hidden="true" />Scatta foto</button>}

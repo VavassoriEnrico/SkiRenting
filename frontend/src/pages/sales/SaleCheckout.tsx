@@ -14,6 +14,7 @@ type Props = { token: string; locationId?: string; locationName?: string; custom
 export function SaleCheckout({ token, locationId, locationName, customer, phoneComplete, customerSaving, beforeConfirm, onBusyChange, onPendingChange, onConfirmed }: Props) {
   const [inventory, setInventory] = useState<GeneralSaleInventory | null>(null);
   const [query,setQuery] = useState(''); const [category,setCategory] = useState('');
+  const [page,setPage]=useState(0);
   const [quantities,setQuantities] = useState<Record<string,number>>({});
   const [method,setMethod] = useState(''); const [otherMethod,setOtherMethod] = useState('');
   const [notes,setNotes] = useState(''); const [error,setError] = useState('');
@@ -59,35 +60,44 @@ export function SaleCheckout({ token, locationId, locationName, customer, phoneC
       }
     }finally{if(!request.signal.aborted){inFlight.current=false;setBusy(false);onBusyChange(false);}}
   }
-  const visible=filterSaleInventory(items,category,query);
+  const filtered=filterSaleInventory(items,category,query);
+  const pageSize=10;
+  const currentPage=Math.min(page,Math.max(0,Math.ceil(filtered.length/pageSize)-1));
+  const visible=filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize);
   return <div className="sale-checkout">
     <section className="sale-work-section" aria-labelledby="sale-material-title">
       <h2 id="sale-material-title">Articoli in vendita {locationName&&`· ${locationName}`}</h2>
       {loadError&&<p className="auth-error" role="alert">{loadError}</p>}
-      <div className="rentals-filters"><div className="rental-search"><Search size={17}/><input aria-label="Cerca articoli" type="search" placeholder="Cerca marca, modello, tipo o misura…" value={query} onChange={e=>setQuery(e.target.value)}/></div>
-      <select aria-label="Tipo di materiale" value={category} onChange={e=>setCategory(e.target.value)}><option value="">Tutti i tipi</option>{inventory?.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <div className="category-filters sale-stock-filters" role="group" aria-label="Tipo di materiale"><button type="button" className={`category-filter${!category?' is-selected':''}`} aria-pressed={!category} disabled={busy||uncertain} onClick={()=>{setCategory('');setPage(0);}}>Tutti</button>{inventory?.categories.map(c=><button key={c.id} type="button" className={`category-filter${category===c.id?' is-selected':''}`} aria-pressed={category===c.id} disabled={busy||uncertain} onClick={()=>{setCategory(c.id);setPage(0);}}>{c.name}</button>)}</div>
+      <div className="rentals-filters"><div className="rental-search"><Search size={17}/><input aria-label="Cerca articoli" type="search" placeholder="Cerca marca, modello, tipo o misura…" value={query} disabled={busy||uncertain} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></div>
+
       <button className="sales-button" type="button" disabled={busy||uncertain} onClick={()=>setAttempt(n=>n+1)}>Aggiorna articoli</button></div>
       {!inventory&&!loadError&&<p role="status">{locationId?'Caricamento articoli…':'Seleziona una sede.'}</p>}
       <div className="rentals-table-scroll"><table className="rentals-table"><thead><tr><th>Tipo</th><th>Marca</th><th>Modello</th><th>Misura</th><th>Disponibili</th><th>Prezzo</th><th>Azioni</th></tr></thead><tbody>
         {visible.map(item=><tr key={item.id}><td>{item.variant.category.name}</td><td>{item.variant.brand}</td><td>{item.variant.model}<span className="rental-secondary">{[item.variant.year,item.variant.sale_details?.category_label].filter(Boolean).join(' · ')}</span></td><td>{sizeLabel(item.variant)}</td><td>{item.quantity}</td><td>{item.price===null?'Da definire':saleMoney(item.price)}</td><td><button className="sales-button" type="button" aria-label={`Aggiungi ${item.variant.brand} ${item.variant.model}`} disabled={busy||uncertain||item.price===null||(quantities[item.id]||0)>=item.quantity} onClick={()=>setQuantities(q=>({...q,[item.id]:(q[item.id]||0)+1}))}><Plus size={15}/>Aggiungi</button></td></tr>)}
-        {inventory&&!visible.length&&<tr><td colSpan={7}>Nessun articolo disponibile per questa ricerca.</td></tr>}
+        {inventory&&!filtered.length&&<tr><td colSpan={7}>Nessun articolo disponibile per questa ricerca.</td></tr>}
       </tbody></table></div>
+      {filtered.length>pageSize&&<div className="rental-equipment-pagination"><span>{currentPage*pageSize+1}–{Math.min((currentPage+1)*pageSize,filtered.length)} di {filtered.length}</span><div><button className="sales-button" type="button" disabled={busy||uncertain||currentPage===0} onClick={()=>setPage(currentPage-1)}>Precedenti</button><button className="sales-button" type="button" disabled={busy||uncertain||(currentPage+1)*pageSize>=filtered.length} onClick={()=>setPage(currentPage+1)}>Successivi</button></div></div>}
     </section>
     <section className="sale-work-section" aria-labelledby="sale-recap-title"><h2 id="sale-recap-title">Riepilogo vendita</h2>
       {missing&&<p className="auth-error" role="alert">Un articolo selezionato non è più disponibile. Rimuovilo dal riepilogo.</p>}
-      <div className="rentals-table-scroll"><table className="rentals-table"><thead><tr><th>Articolo</th><th>Misura</th><th>Quantità</th><th>Prezzo unitario</th><th>Totale</th><th>Azioni</th></tr></thead><tbody>
+      {Object.keys(quantities).length>0?<div className="rentals-table-scroll"><table className="rentals-table"><thead><tr><th>Articolo</th><th>Misura</th><th>Quantità</th><th>Prezzo unitario</th><th>Totale</th><th>Azioni</th></tr></thead><tbody>
       {Object.keys(quantities).map(id=>{const item=items.find(entry=>entry.id===id);return <tr key={id}><td>{item?`${item.variant.brand} ${item.variant.model}`:'Articolo non disponibile'}{item&&<span className="rental-secondary">{[item.variant.year,item.variant.sale_details?.category_label].filter(Boolean).join(' · ')}</span>}</td><td>{item?sizeLabel(item.variant):'—'}</td><td><input aria-label={`Quantità ${item?.variant.model||id}`} type="number" min={1} max={item?.quantity||1} step={1} value={quantities[id]} disabled={busy||uncertain} onChange={e=>setQuantities(q=>({...q,[id]:Number(e.target.value)}))}/>{item&&quantities[id]>item.quantity&&<span role="alert">Disponibili: {item.quantity}</span>}</td><td>{item?.price!=null?saleMoney(item.price):'Da definire'}</td><td>{item?.price!=null?saleMoney((moneyToCents(String(item.price))||0)*quantities[id]/100):'—'}</td><td><button className="icon-button" type="button" aria-label={`Rimuovi ${item?.variant.model||id}`} disabled={busy||uncertain} onClick={()=>setQuantities(q=>{const next={...q};delete next[id];return next;})}><Trash2 size={17}/></button></td></tr>;})}
-      {!Object.keys(quantities).length&&<tr><td colSpan={6}>Aggiungi gli articoli dalla tabella qui sopra.</td></tr>}
-      </tbody></table></div><p className="sale-grand-total">Totale vendita <strong>{saleMoney(totalCents/100)}</strong></p>
+      </tbody></table></div>:<p className="rental-form-hint">Aggiungi gli articoli dalla tabella qui sopra.</p>}
     </section>
-    <section className="sale-work-section"><h2>Pagamento e conferma</h2><p className="rental-form-hint">Il pagamento viene solo registrato nel gestionale.</p><div className="rental-form-grid">
-      <label>Metodo di pagamento *<select aria-label="Metodo di pagamento" value={method} disabled={busy||uncertain} onChange={e=>setMethod(e.target.value)}><option value="">Seleziona metodo</option>{['Contanti','Carta','Bonifico','Altro'].map(value=><option key={value}>{value}</option>)}</select></label>
-      {method==='Altro'&&<label>Specifica metodo<input maxLength={100} value={otherMethod} disabled={busy||uncertain} onChange={e=>setOtherMethod(e.target.value)}/></label>}
-      <label>Note vendita<textarea maxLength={5000} value={notes} disabled={busy||uncertain} onChange={e=>setNotes(e.target.value)}/></label></div>
+    <details className="rental-detail-fold sale-checkout-notes"><summary>Note vendita</summary><label><span className="sr-only">Note vendita</span><textarea rows={2} maxLength={5000} value={notes} disabled={busy||uncertain} onChange={e=>setNotes(e.target.value)}/></label></details>
+    <section className="sale-work-section sale-checkout-finish" aria-labelledby="sale-finish-title"><h2 id="sale-finish-title">Pagamento e conferma</h2>
+      <div className="sale-checkout-final-row">
+        <div className="sale-checkout-total">Totale vendita<strong>{saleMoney(totalCents/100)}</strong></div>
+        <div className="sale-checkout-payment"><label>Metodo di pagamento *<select aria-label="Metodo di pagamento" value={method} disabled={busy||uncertain} onChange={e=>setMethod(e.target.value)}><option value="">Seleziona metodo</option>{['Contanti','Carta','Bonifico','Altro'].map(value=><option key={value}>{value}</option>)}</select></label>
+          {method==='Altro'&&<label>Specifica metodo<input maxLength={100} value={otherMethod} disabled={busy||uncertain} onChange={e=>setOtherMethod(e.target.value)}/></label>}
+        </div>
+        <button className="sales-button sales-button-primary" type="button" disabled={busy||(!uncertain&&!canConfirm)} onClick={()=>void confirm()}>{busy?'Conferma in corso…':uncertain?'Riprova la stessa conferma':'Conferma vendita'}</button>
+      </div>
+      <p className="rental-form-hint">Il pagamento viene solo registrato nel gestionale.</p>
       {error&&<p role="alert" className="auth-error">{error}</p>}
       {uncertain&&<p role="status">Esito da verificare: puoi riprovare la stessa conferma senza duplicare la vendita. Controlla lo storico prima di abbandonare la pagina.</p>}
       {!canConfirm&&!uncertain&&<p className="rental-form-hint">Seleziona il cliente, completa il cellulare, aggiungi gli articoli disponibili con prezzo e scegli il pagamento.</p>}
-      <button className="sales-button sales-button-primary" type="button" disabled={busy||(!uncertain&&!canConfirm)} onClick={()=>void confirm()}>{busy?'Conferma in corso…':uncertain?'Riprova la stessa conferma':'Conferma vendita'}</button>
     </section>
   </div>;
 }

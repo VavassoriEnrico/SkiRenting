@@ -19,3 +19,9 @@ describe('Richieste API', () => {
     expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', body: '{"name":"Hotel"}', headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' } });
   });
 });
+
+it('preserves structured confirmation details and the server message',async()=>{
+  const detail={code:'repair_return_required',booking_id:'booking',message:'Conferma il rientro'};
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({detail}),{status:409})));
+  await expect(apiPost('/repairs','token',{})).rejects.toMatchObject({message:detail.message,status:409,details:detail});
+});

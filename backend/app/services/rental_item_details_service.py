@@ -42,6 +42,24 @@ def get_item_details(client: httpx.Client, user_id: UUID, location_id: UUID, ite
             'booking.deleted_at': 'is.null', 'booking.status': 'eq.imported',
             'booking.starts_on': f'lte.{now.date().isoformat()}', 'order': 'id',
         })
+        # Gli esemplari sostituiti conservano l'utilizzo nel registro dei cambi.
+        try:
+            exchanges = read_all(client, 'rental_item_exchanges', {
+                'select':'id,booking_id,previous_item,booking:rental_bookings!inner(status,starts_on,created_at,is_legacy)',
+                'old_inventory_id':f'eq.{item_id}', 'booking.deleted_at':'is.null',
+                'booking.status':'in.(confirmed,preparing,active,completed)',
+                'booking.starts_on':f'lte.{now.date().isoformat()}', 'order':'id',
+            })
+        except httpx.HTTPStatusError as error:
+            # Prima di eseguire 040 i conteggi esistenti restano consultabili.
+            try:
+                missing = error.response.json().get('code') in ('PGRST205','42P01')
+            except (ValueError,AttributeError):
+                missing = False
+            if not missing:
+                raise
+            exchanges = []
+        rentals += [{**row['previous_item'], 'booking_id':row['booking_id'], 'booking':row['booking']} for row in exchanges]
         repairs = read_all(client, 'material_repairs', {
             'select': 'id,completed_at', 'rental_inventory_id': f'eq.{item_id}',
             'status': 'eq.completed', 'completed_at': f'lte.{now.isoformat()}', 'order': 'id',
@@ -63,7 +81,7 @@ def get_item_details(client: httpx.Client, user_id: UUID, location_id: UUID, ite
                 start = datetime.combine(datetime.fromisoformat(booking['starts_on']).date(), time.min, now.tzinfo)
                 occurred = max(start, datetime.fromisoformat(booking['created_at']))
             if occurred <= now:
-                events[row['booking_id']] = occurred
+                events[row['booking_id']] = max(events.get(row['booking_id'], occurred), occurred)
         return {
             'item': item,
             'statistics': {

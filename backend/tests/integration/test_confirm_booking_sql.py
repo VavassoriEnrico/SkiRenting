@@ -83,7 +83,9 @@ def confirmation_database():
                              '036_customer_documents.sql', '036_customer_documents.sql',
                              '037_sales.sql', '037_sales.sql',
                              '038_retired_inventory_actions.sql', '038_retired_inventory_actions.sql',
-                             '039_rental_extensions.sql', '039_rental_extensions.sql']:
+                             '039_rental_extensions.sql', '039_rental_extensions.sql',
+                             '040_rental_item_exchanges.sql', '040_rental_item_exchanges.sql',
+                             '041_repair_with_rental_return.sql', '041_repair_with_rental_return.sql']:
                     conn.execute((folder / file).read_text(), prepare=False)
                 conn.execute("insert into customers(id,first_name,last_name,phone) values(%s,'Mario','Rossi','+39 333001234')", (USER_A,))
                 group = str(conn.execute("select id from material_groups where name='ALLMOUNTAIN'").fetchone()[0])
@@ -1866,3 +1868,246 @@ def test_extension_and_future_booking_cannot_both_use_added_days(confirmation_da
         owner.execute('delete from rental_extensions where booking_id=any(%s::uuid[])',(all_ids,))
         owner.execute('delete from rental_booking_items where booking_id=any(%s::uuid[])',(all_ids,))
         owner.execute('delete from rental_bookings where id=any(%s::uuid[])',(all_ids,))
+
+
+def exchange_current_booking(conn, ids, **changes):
+    from datetime import timedelta
+    today=conn.execute("select (statement_timestamp() at time zone 'Europe/Rome')::date").fetchone()[0]
+    return confirm(conn,payload(ids,starts_on=today.isoformat(),ends_on=(today+timedelta(days=2)).isoformat(),**changes))
+
+
+def exchange_line(conn, booking_id, old_id, new_id, request_id=None, item_id=None, site=SITE_A):
+    item_id=item_id or conn.execute('select id from rental_booking_items where booking_id=%s and rental_inventory_id=%s',(booking_id,old_id)).fetchone()[0]
+    return conn.execute('select skirenting_exchange_rental_item(%s,%s,%s,%s,%s,%s)',
+                        (site,booking_id,item_id,old_id,new_id,request_id or uuid4())).fetchone()[0]
+
+
+def test_exchange_releases_original_preserves_price_payment_and_is_idempotent(setup):
+    conn,ids,_,_=setup
+    booking=exchange_current_booking(conn,ids,payment={'amount':'20','payment_method':'Carta','paid_at':'2026-01-01T10:00:00Z'})
+    booking_id=booking['id']
+    line_id=conn.execute('select id from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()[0]
+    request_id=uuid4()
+    first=exchange_line(conn,booking_id,ids[0],ids[1],request_id,line_id)
+    assert exchange_line(conn,booking_id,ids[0],ids[1],request_id,line_id)==first
+    row=conn.execute('select rental_inventory_id,code_snapshot,amount,daily_price,delivered_at,returned_at from rental_booking_items where id=%s',(line_id,)).fetchone()
+    assert str(row[0])==ids[1] and row[1]=='0002' and row[2:4]==(Decimal(48),Decimal(16))
+    assert row[4] is not None and row[5] is None
+    assert conn.execute('select sum(amount) from rental_payments where booking_id=%s',(booking_id,)).fetchone()[0]==20
+    audit=conn.execute('select previous_item,replacement_item,created_at from rental_item_exchanges where id=%s',(request_id,)).fetchone()
+    assert audit[0]['code_snapshot']=='+001' and audit[0]['returned_at'] and audit[1]['code_snapshot']=='0002'
+    assert conn.execute('select count(*) from rental_item_exchanges').fetchone()[0]==1
+    # L'originale è di nuovo prenotabile, il sostituto rimane occupato.
+    assert exchange_current_booking(conn,ids)['total']==48
+    with pytest.raises(psycopg.errors.RaiseException),conn.transaction():
+        exchange_current_booking(conn,ids,inventory_ids=[ids[1]])
+    with pytest.raises(psycopg.errors.RaiseException),conn.transaction():
+        exchange_line(conn,booking_id,ids[0],ids[1],uuid4(),line_id)
+    with pytest.raises(psycopg.errors.RaiseException),conn.transaction():
+        exchange_line(conn,booking_id,ids[1],ids[0],request_id,line_id)
+
+
+def test_exchange_roundtrip_keeps_both_events_and_return_works(setup):
+    conn,ids,_,_=setup
+    booking_id=exchange_current_booking(conn,ids)['id']
+    exchange_line(conn,booking_id,ids[0],ids[1])
+    exchange_line(conn,booking_id,ids[1],ids[0])
+    assert conn.execute('select count(*) from rental_item_exchanges where booking_id=%s',(booking_id,)).fetchone()[0]==2
+    conn.execute('select skirenting_register_rental_return(%s,%s,%s)',(SITE_A,uuid4(),'+001'))
+    assert conn.execute('select returned_at is not null from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()[0]
+
+
+@pytest.mark.parametrize('problem',['busy','overlap','maintenance','repair','retired','location','category','inactive','not_rentable','not_bookable','same','generic'])
+def test_exchange_invalid_replacement_rolls_back_everything(setup,problem):
+    conn,ids,_,group=setup
+    booking_id=exchange_current_booking(conn,ids)['id']
+    target=ids[1]
+    conn.execute('reset role')
+    if problem in ('busy','overlap'):
+        conn.execute('set local role authenticated')
+        other=exchange_current_booking(conn,ids,inventory_ids=[target])
+        if problem=='busy':
+            conn.execute('reset role')
+            conn.execute("update rental_bookings set status='active' where id=%s",(other['id'],))
+    if problem in ('maintenance','retired'):
+        conn.execute('update rental_inventory set status=%s where id=%s',(problem,target))
+    if problem=='repair':
+        conn.execute("insert into material_repairs(rental_inventory_id,repair_type,created_by) values(%s,'wax',%s)",(target,USER_A))
+    if problem=='location':conn.execute('update rental_inventory set location_id=%s where id=%s',(SITE_B,target))
+    if problem=='category':
+        cat=conn.execute("select id from material_categories where code='snowboard'").fetchone()[0]
+        variant=conn.execute("insert into material_variants(category_id,brand,model) values(%s,'Test','Tavola') returning id",(cat,)).fetchone()[0]
+        other_group=conn.execute('select id from material_groups where category_id=%s limit 1',(cat,)).fetchone()[0]
+        conn.execute('update rental_inventory set variant_id=%s,group_id=%s where id=%s',(variant,other_group,target))
+    if problem=='inactive':conn.execute('update material_groups set is_active=false where id=%s',(group,))
+    if problem in ('not_rentable','not_bookable'):
+        column='is_rentable' if problem=='not_rentable' else 'is_bookable'
+        conn.execute(sql.SQL('update rental_inventory set {}=false where id=%s').format(sql.Identifier(column)),(target,))
+    if problem=='same':target=ids[0]
+    if problem=='generic':target=str(conn.execute("select id from rental_inventory where code='1'").fetchone()[0])
+    conn.execute('set local role authenticated')
+    with pytest.raises(psycopg.Error),conn.transaction():exchange_line(conn,booking_id,ids[0],target)
+    assert conn.execute('select rental_inventory_id,returned_at,amount from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()==(UUID(ids[0]),None,Decimal(48))
+    assert conn.execute('select count(*) from rental_item_exchanges').fetchone()[0]==0
+
+
+@pytest.mark.parametrize('problem',['completed','cancelled','deleted','returned','future','wrong_site'])
+def test_exchange_refuses_ineligible_booking(setup,problem):
+    conn,ids,_,_=setup
+    booking_id=exchange_current_booking(conn,ids)['id']
+    conn.execute('reset role')
+    if problem in ('completed','cancelled'):conn.execute('update rental_bookings set status=%s where id=%s',(problem,booking_id))
+    if problem=='deleted':conn.execute('update rental_bookings set deleted_at=now() where id=%s',(booking_id,))
+    if problem=='returned':conn.execute('update rental_booking_items set returned_at=clock_timestamp() where booking_id=%s',(booking_id,))
+    if problem=='future':conn.execute('update rental_bookings set starts_on=ends_on where id=%s',(booking_id,))
+    conn.execute('set local role authenticated')
+    with pytest.raises(psycopg.Error),conn.transaction():exchange_line(conn,booking_id,ids[0],ids[1],site=SITE_B if problem=='wrong_site' else SITE_A)
+    assert conn.execute('select count(*) from rental_item_exchanges').fetchone()[0]==0
+
+
+def test_exchange_pack_main_updates_links_and_preserves_included_items(setup):
+    conn,ids,_,group=setup
+    _,selection=seasonal_setup(conn,ids)
+    boot=selection['inventory_ids'][1]
+    conn.execute('reset role')
+    conn.execute('update rental_rates set pack_price_3_days=25 where group_id=%s',(group,))
+    conn.execute('set local role authenticated')
+    booking_id=exchange_current_booking(conn,ids,inventory_ids=[ids[0],boot],expected_total='75')['id']
+    exchange_line(conn,booking_id,ids[0],ids[1])
+    rows=conn.execute('select rental_inventory_id,seasonal_pricing,seasonal_pack_main_id,amount from rental_booking_items where booking_id=%s',(booking_id,)).fetchall()
+    assert {str(row[2]) for row in rows}=={ids[1]}
+    assert sum(row[3] for row in rows)==75
+    assert {row[1] for row in rows}=={'pack','included'}
+
+
+def test_exchange_permissions_and_audit_visibility(setup):
+    conn,ids,_,_=setup
+    booking_id=exchange_current_booking(conn,ids)['id']
+    conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_B,))
+    with pytest.raises(psycopg.errors.InsufficientPrivilege),conn.transaction():exchange_line(conn,booking_id,ids[0],ids[1],site=SITE_B)
+    exchange_line(conn,booking_id,ids[0],ids[1])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege),conn.transaction():conn.execute('delete from rental_item_exchanges')
+    conn.execute('reset role')
+    conn.execute('delete from operator_locations where operator_id=%s and location_id=%s',(USER_B,SITE_A))
+    conn.execute('set local role authenticated')
+    assert conn.execute('select count(*) from rental_item_exchanges').fetchone()[0]==0
+
+
+def test_exchange_concurrent_bookings_cannot_take_same_replacement(confirmation_database):
+    owner,kwargs,ids,_,_=confirmation_database
+    booking_ids=[]
+    target=uuid4()
+    try:
+        owner.execute('''insert into rental_inventory(id,variant_id,group_id,location_id,code)
+            select %s,variant_id,group_id,location_id,'EXCHANGE-CONCURRENT' from rental_inventory where id=%s''',(target,ids[0]))
+        owner.execute("select set_config('request.jwt.claim.sub',%s,false)",(USER_A,))
+        owner.execute('set role authenticated')
+        for identifier in ids:
+            booking_ids.append(exchange_current_booking(owner,ids,inventory_ids=[identifier])['id'])
+        barrier=Barrier(2)
+        def work(index):
+            with psycopg.connect(**kwargs) as conn:
+                conn.execute('set role authenticated')
+                conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_A,))
+                barrier.wait(timeout=10)
+                try:
+                    exchange_line(conn,booking_ids[index],ids[index],target)
+                    conn.commit()
+                    return 'ok'
+                except psycopg.errors.RaiseException:
+                    conn.rollback()
+                    return 'conflict'
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            assert sorted(executor.map(work,[0,1]))==['conflict','ok']
+        assert owner.execute('select count(*) from rental_booking_items where rental_inventory_id=%s and returned_at is null',(target,)).fetchone()[0]==1
+    finally:
+        owner.execute('reset role')
+        owner.execute('delete from rental_item_exchanges where booking_id=any(%s::uuid[])',(booking_ids,))
+        owner.execute('delete from rental_booking_items where booking_id=any(%s::uuid[])',(booking_ids,))
+        owner.execute('delete from rental_bookings where id=any(%s::uuid[])',(booking_ids,))
+        owner.execute('delete from rental_inventory where id=%s',(target,))
+
+
+def test_seasonal_exchange_preserves_pack_global_end_and_amount(setup):
+    conn,ids,_,_=setup
+    season,data=seasonal_setup(conn,ids)
+    data['starts_on']=conn.execute("select (statement_timestamp() at time zone 'Europe/Rome')::date::text").fetchone()[0]
+    booking_id=str(uuid4())
+    conn.execute('select skirenting_confirm_seasonal_rental(%s,%s,%s)',(SITE_A,booking_id,Jsonb({**data,'customer_id':USER_A,
+        'expected_return_date':season['return_date'],'expected_total':'150','payment':None})))
+    exchange_line(conn,booking_id,ids[0],ids[1])
+    row=conn.execute('select rental_kind,ends_on::text from rental_bookings where id=%s',(booking_id,)).fetchone()
+    assert row==('seasonal',season['return_date'])
+    assert conn.execute('select sum(amount) from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()[0]==150
+    assert {str(row[0]) for row in conn.execute('select seasonal_pack_main_id from rental_booking_items where booking_id=%s',(booking_id,))}=={ids[1]}
+
+
+def send_with_return(conn,repair_id,booking_id=None,code='+001',site=SITE_A,kind='edges_and_wax',notes='Lavoro'):
+    return conn.execute('select skirenting_create_repair_with_return(%s,%s,%s,%s,%s,%s)',
+                        (site,repair_id,code,kind,notes,booking_id)).fetchone()[0]
+
+
+def test_repair_return_requires_consent_then_returns_only_that_item_and_preserves_money(setup):
+    import json
+    conn,ids,_,_=setup
+    booking_id=exchange_current_booking(conn,ids,inventory_ids=ids,expected_total='96',payment={
+        'amount':'20','payment_method':'Carta','paid_at':'2026-01-01T10:00:00Z'})['id']
+    request_id=uuid4()
+    with pytest.raises(psycopg.errors.RaiseException) as failure,conn.transaction():
+        send_with_return(conn,request_id)
+    assert "L'articolo è attualmente noleggiato" in str(failure.value)
+    assert json.loads(failure.value.diag.message_detail)=={'code':'repair_return_required','booking_id':booking_id}
+    assert conn.execute('select count(*) from material_repairs').fetchone()[0]==0
+    assert conn.execute('select count(*) from rental_booking_items where booking_id=%s and returned_at is not null',(booking_id,)).fetchone()[0]==0
+    first=send_with_return(conn,request_id,booking_id)
+    assert send_with_return(conn,request_id,booking_id)==first
+    assert conn.execute('select count(*) from material_repairs').fetchone()[0]==1
+    conn.execute('reset role')
+    assert conn.execute('select count(*) from rental_return_requests where id=%s',(request_id,)).fetchone()[0]==1
+    assert conn.execute('select status from rental_inventory where id=%s',(ids[0],)).fetchone()[0]=='maintenance'
+    assert conn.execute('select returned_at is not null from rental_booking_items where booking_id=%s and rental_inventory_id=%s',(booking_id,ids[0])).fetchone()[0]
+    assert conn.execute('select returned_at from rental_booking_items where booking_id=%s and rental_inventory_id=%s',(booking_id,ids[1])).fetchone()[0] is None
+    assert conn.execute('select sum(amount) from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()[0]==96
+    assert conn.execute('select sum(amount) from rental_payments where booking_id=%s',(booking_id,)).fetchone()[0]==20
+
+
+def test_repair_return_rolls_back_if_opening_the_repair_fails(setup):
+    conn,ids,_,_=setup
+    booking_id=exchange_current_booking(conn,ids)['id']
+    conn.execute('reset role')
+    conn.execute("""create function public.test_block_repair_insert() returns trigger language plpgsql as $$
+      begin raise exception 'Test: apertura intervento non riuscita'; end $$;
+      create trigger test_block_repair_insert before insert on material_repairs for each row execute function public.test_block_repair_insert();""")
+    conn.execute('set local role authenticated')
+    with pytest.raises(psycopg.errors.RaiseException,match='apertura intervento'),conn.transaction():
+        send_with_return(conn,uuid4(),booking_id)
+    assert conn.execute('select returned_at from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()[0] is None
+    conn.execute('reset role')
+    assert conn.execute('select count(*) from rental_return_requests').fetchone()[0]==0
+    assert conn.execute('select count(*) from material_repairs').fetchone()[0]==0
+    assert conn.execute('select status from rental_inventory where id=%s',(ids[0],)).fetchone()[0]=='active'
+
+
+def test_repair_return_consent_cannot_be_reused_for_another_booking(setup):
+    conn,ids,_,_=setup
+    first=exchange_current_booking(conn,ids)['id']
+    conn.execute('select skirenting_register_rental_return(%s,%s,%s)',(SITE_A,uuid4(),'+001'))
+    second=exchange_current_booking(conn,ids)['id']
+    with pytest.raises(psycopg.errors.RaiseException,match='noleggio è cambiato'),conn.transaction():
+        send_with_return(conn,uuid4(),first)
+    assert conn.execute('select returned_at from rental_booking_items where booking_id=%s',(second,)).fetchone()[0] is None
+    assert conn.execute('select count(*) from material_repairs').fetchone()[0]==0
+
+
+def test_repair_with_return_can_create_a_normal_repair_and_checks_site_and_category(setup):
+    conn,ids,_,_=setup
+    request_id=uuid4()
+    assert send_with_return(conn,request_id)==send_with_return(conn,request_id)
+    finish_repair(conn,request_id,ids[0])
+    booking_id=exchange_current_booking(conn,ids)['id']
+    conn.execute("select set_config('request.jwt.claim.sub',%s,true)",(USER_B,))
+    with pytest.raises(psycopg.errors.InsufficientPrivilege),conn.transaction():
+        send_with_return(conn,uuid4(),booking_id,site=SITE_B)
+    with pytest.raises(psycopg.errors.InvalidParameterValue),conn.transaction():
+        send_with_return(conn,uuid4(),booking_id,kind='invalid')
+    assert conn.execute('select returned_at from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()[0] is None

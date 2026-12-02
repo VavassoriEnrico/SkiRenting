@@ -28,7 +28,7 @@ it('shows customer selection and a permanently visible searchable stock table wi
  expect(mocks.get).toHaveBeenCalledWith('/locations/site-a/sale-inventory','token',expect.any(AbortSignal));
 });
 it('saves quantities, current prices, total, payment and notes once',async()=>{
- await prepare();change('Quantità Redster','2');change('Note vendita','Nota vendita');
+ await prepare();change('Quantità Redster','2');fireEvent.click(screen.getByText('Note vendita',{selector:'summary'}));change('Note vendita','Nota vendita');
  fireEvent.click(screen.getByRole('button',{name:'Conferma vendita'}));fireEvent.click(screen.getByRole('button',{name:/Conferma/}));
  await screen.findByRole('heading',{name:'Vendita n. 1 confermata'});
  expect(mocks.post).toHaveBeenCalledTimes(1);expect(mocks.post).toHaveBeenCalledWith('/locations/site-a/sales','token',expect.objectContaining({sale_id:expect.any(String),customer_id:'customer',items:[{inventory_id:'stock',quantity:2,expected_unit_price:'199.90'}],expected_total:'399.80',payment_method:'Carta',notes:'Nota vendita'}),expect.any(AbortSignal));
@@ -88,4 +88,71 @@ it('downloads a receipt directly from a history row without also opening the det
  fireEvent.click(screen.getByRole('button',{name:'Scarica ricevuta vendita sale'}));
  await waitFor(()=>expect(mocks.download).toHaveBeenCalledWith(saved,'Madesimo'));
  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('paginates history in groups of ten and searches across all pages',async()=>{
+ const sales=Array.from({length:21},(_,index)=>({...saved,id:`sale-${index+1}`,sale_number:index+1,customer_snapshot:{...customer,first_name:`Cliente${index+1}`}}));
+ mocks.get.mockResolvedValue(sales);
+ render(<SalesPage/>);await screen.findByText('N. 1');
+ expect(screen.getAllByRole('rowheader')).toHaveLength(10);
+ expect(screen.queryByText('N. 11')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Successivi'}));
+ expect(screen.getByText('N. 11')).toBeTruthy();expect(screen.queryByText('N. 1')).toBeNull();
+ change('Cerca vendite','Cliente21');
+ expect(screen.getByText('N. 21')).toBeTruthy();expect(screen.getAllByRole('rowheader')).toHaveLength(1);
+});
+
+it('filters the complete history using the material category buttons',async()=>{
+ const snow={...saved,id:'snow-sale',sale_number:2,items:saved.items.map(item=>({...item,material_snapshot:{...item.material_snapshot,category_id:'snowboard',category:'Snowboard'}}))};
+ mocks.get.mockResolvedValue([saved,snow]);
+ render(<SalesPage/>);await screen.findByText('N. 1');
+ const filters=screen.getByRole('group',{name:'Tipo di materiale venduto'});
+ fireEvent.click(within(filters).getByRole('button',{name:'Snowboard'}));
+ expect(screen.getByText('N. 2')).toBeTruthy();expect(screen.queryByText('N. 1')).toBeNull();
+ fireEvent.click(within(filters).getByRole('button',{name:'Tutti'}));expect(screen.getByText('N. 1')).toBeTruthy();
+});
+
+it('annuls a sale from its detail after confirmation and keeps the detail open if cancelled',async()=>{
+ render(<SalesPage/>);await screen.findByText('N. 1');
+ fireEvent.click(screen.getByRole('button',{name:'Apri vendita 1'}));
+ const detail=screen.getByRole('dialog',{name:'Dettaglio vendita'});
+ await within(detail).findByRole('heading',{name:'Vendita n. 1'});
+ fireEvent.click(within(detail).getByRole('button',{name:'Annulla vendita'}));
+ const confirmation=screen.getByRole('dialog',{name:'Elimina vendita n. 1'});
+ expect(mocks.remove).not.toHaveBeenCalled();
+ fireEvent.click(within(confirmation).getByRole('button',{name:'Annulla'}));
+ expect(screen.getByRole('dialog',{name:'Vendita n. 1'})).toBe(detail);
+ fireEvent.click(within(detail).getByRole('button',{name:'Annulla vendita'}));
+ fireEvent.click(within(screen.getByRole('dialog',{name:'Elimina vendita n. 1'})).getByRole('button',{name:'Elimina vendita e ripristina articoli'}));
+ await screen.findByText('Vendita annullata. Quantità ripristinate in magazzino.');
+ expect(mocks.remove).toHaveBeenCalledWith('/locations/site-a/sales/sale','token',expect.any(AbortSignal));
+ expect(screen.queryByRole('dialog')).toBeNull();expect(screen.queryByText('N. 1')).toBeNull();
+});
+
+it('shows ten stock rows per page, searches all stock and preserves the cart across filters and pages',async()=>{
+ const snowboard={id:'snowboard',name:'Snowboard',code:'snowboard'};
+ const items=Array.from({length:21},(_,index)=>({...stock,id:`stock-${index+1}`,variant:{...stock.variant,id:`variant-${index+1}`,model:`Modello${index+1}`,category:index===20?snowboard:category}}));
+ mocks.get.mockImplementation((path:string)=>Promise.resolve(path==='/customers'?[customer]:{categories:[category,snowboard],items}));
+ render(<MemoryRouter><OperationsPage mode="sale"/></MemoryRouter>);
+ await screen.findByRole('button',{name:'Aggiungi Atomic Modello1'});
+ const material=screen.getByRole('region',{name:'Articoli in vendita · Madesimo'});
+ expect(within(material).getAllByRole('row')).toHaveLength(11);
+ fireEvent.click(screen.getByRole('button',{name:'Aggiungi Atomic Modello1'}));
+ fireEvent.click(within(material).getByRole('button',{name:'Successivi'}));
+ expect(screen.queryByRole('button',{name:'Aggiungi Atomic Modello1'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Aggiungi Atomic Modello11'}));
+ expect(screen.getByLabelText('Quantità Modello1')).toBeTruthy();
+ expect(screen.getByLabelText('Quantità Modello11')).toBeTruthy();
+ change('Cerca articoli','Modello21');
+ expect(within(material).getAllByRole('row')).toHaveLength(2);
+ expect(screen.getByRole('button',{name:'Aggiungi Atomic Modello21'})).toBeTruthy();
+ change('Cerca articoli','');
+ fireEvent.click(within(material).getByRole('button',{name:'Snowboard'}));
+ expect(within(material).getAllByRole('row')).toHaveLength(2);
+ expect(screen.getByLabelText('Quantità Modello1')).toBeTruthy();
+ expect(screen.getByLabelText('Quantità Modello11')).toBeTruthy();
+ const closing=screen.getByRole('region',{name:'Pagamento e conferma'});
+ expect(within(closing).getByText('Totale vendita')).toBeTruthy();
+ expect(within(closing).getByLabelText('Metodo di pagamento')).toBeTruthy();
+ expect(within(closing).getByRole('button',{name:'Conferma vendita'})).toBeTruthy();
 });

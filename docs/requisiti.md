@@ -356,3 +356,73 @@ saldo e gli importi dei noleggi importati. Backend legge i dettagli in blocco,
 con verifica della sede e paginazione delle letture; nessuna nuova query SQL.
 PDF di esempio in docs/modelli/riepilogo-noleggi-demo.pdf.
 Verifiche: 344 test frontend, 323 test API e build superati; PDF visionato.
+
+Sostituzioni materiale — 2 dicembre 2026: accessibili dalla scheda condivisa dei
+noleggi iniziati, giornalieri e stagionali, per gli articoli ancora fuori.
+Scelta di un nuovo esemplare della stessa categoria nella sede, con ricerca e
+paginazione da tre articoli. Conferma atomica: il vecchio torna disponibile e il
+nuovo viene assegnato fino alla scadenza; importi, pagamenti e collegamenti pack
+rimangono invariati. Registro con data/ora e snapshot di entrambi gli articoli,
+visibile nella scheda e considerato nei conteggi utilizzi del materiale precedente.
+Richiede 040_rental_item_exchanges.sql. Il ricalcolo di eventuali differenze di
+prezzo per il cambio resta da concordare; questa versione mantiene il prezzo.
+
+Filtri Noleggi attuali — 2 dicembre 2026: pulsanti sempre visibili con lo stile
+delle categorie del magazzino: Tutti, Effettuati oggi, Da riconsegnare oggi,
+Attualmente fuori, Rientrati oggi. Effettuati usa la data di inizio; fuori include
+i noleggi iniziati con materiale ancora da restituire, anche scaduti. Rientrati
+usa la data/ora effettiva dell'ultimo articolo restituito (giorno locale italiano),
+anche per rientri anticipati, tardivi e noleggi da saldare. La vista Tutti è
+l'unione senza duplicati; esclude prenotazioni future e annullate. I rientri di
+oggi rimangono consultabili anche nello storico. Il riepilogo PDF degli attuali
+segue la stessa selezione generale; i filtri della tabella non limitano il PDF.
+Il backend espone last_returned_at calcolato dai rientri esistenti: nessuna nuova
+query Supabase da eseguire. Verificati 37 test frontend mirati, 333 test API e build.
+
+Rientri — 2 dicembre 2026: pagina e schede rese più essenziali, con tre sezioni
+(Materiale ancora da restituire, Tutto rientrato da saldare, Completati), riepilogo
+operativo e indicazione In ritardo. L'elenco comprende le scadenze di oggi, gli
+arretrati ancora fuori e i saldi rimasti aperti dopo la riconsegna. Include anche
+le riconsegne anticipate completate oggi e i saldi registrati oggi; esclude vecchi
+noleggi già saldati, annullati, eliminati e storico importato. Il verde conserva
+anche i noleggi con scadenza odierna già riconsegnati. Registra rientro è disponibile
+direttamente nelle righe rosse, con contesto prenotazione per il codice 1. La
+scheda mostra cliente, periodo, tre importi e tabella materiale con formula pack;
+le note sono richiudibili. Rimane l'inserimento consecutivo dei codici. Nessuna
+migrazione aggiuntiva: la selezione usa date, rientri e pagamenti esistenti.
+
+Riparazioni — 2 dicembre 2026: pagina semplificata con form Nuova riparazione
+richiamabile dal pulsante, filtri intervento sempre visibili, note richiudibili,
+accesso alla scheda esemplare e Segna riparato per completare manualmente il lavoro.
+Il completamento riusa la funzione esistente e aggiorna stato, data e operatore.
+Per un articolo ancora noleggiato viene chiesto il consenso esplicito al rientro:
+annullare non modifica il noleggio; confermare registra il rientro del solo codice
+e apre l'intervento nella stessa transazione. Importi e pagamenti rimangono
+invariati. Il consenso è collegato al noleggio trovato e non si applica a un nuovo
+noleggio dello stesso esemplare. Richiede 041_repair_with_rental_return.sql dopo
+040; non crea nuove tabelle. Verificati 635 test backend su PostgreSQL temporaneo,
+28 test frontend mirati e build. Pubblicazione online da valutare alla fine.
+
+Scheda cliente — 2 dicembre 2026: nome e recapiti in alto con Modifica; salvataggio
+nella scheda e nell'anagrafica senza richiudere il profilo. Prenotazioni subito
+visibili, ordinate dalla più recente, con totale, pagato e residuo esposto dal
+backend. Dati personali e note in sezioni richiudibili, documento con apertura
+su richiesta e funzioni foto esistenti. Elenco clienti mantenuto a 10 righe.
+Verificati 35 test frontend, 5 test API e build; nessuna query Supabase aggiuntiva.
+
+Storico vendite — 2 dicembre 2026: elenco da 10 righe, categorie con pulsanti
+sempre visibili, ricerca su tutto lo storico e anteprima compatta degli articoli.
+Scheda vendita uniformata alle altre: cliente e pagamento affiancati, totale in
+evidenza, tutti gli articoli e note richiudibili. Ricevuta e annullamento accessibili
+anche dalla scheda; annullare richiede la conferma esistente e ripristina le
+quantità tramite il backend già presente. Verificati 19 test frontend e build;
+nessuna migrazione Supabase aggiuntiva.
+
+Nuova vendita — 2 dicembre 2026: disposizione in un'unica pagina con cliente e
+recapiti in alto, dati secondari e note richiudibili, tabella materiale da 10 righe
+con ricerca su tutto il magazzino e pulsanti categoria. Carrello conservato tra
+pagine e filtri; totale, metodo e conferma allineati in fondo e adattati agli
+schermi piccoli. Rimangono validazione quantità/prezzi, aggiornamento recapiti,
+ritentativo della stessa vendita dopo esito incerto e scheda conferma con PDF.
+Verificati 38 test frontend (inclusi i form noleggio condivisi) e build. Nessuna
+query Supabase aggiuntiva.
