@@ -14,6 +14,8 @@ from app.services.operator_service import get_authorized_location
 def confirm_booking(client: httpx.Client, user_id: UUID, location_id: UUID, data: RentalBookingCreate):
     get_authorized_location(client, user_id, location_id)
     payload = data.model_dump(mode='json', exclude={'booking_id'})
+    if not data.standalone_line_keys:
+        payload.pop('standalone_line_keys')
     if data.pole_quantity == 1:
         payload.pop('pole_quantity')
     # Mantiene identici i ritentativi delle conferme precedenti a questo campo.
@@ -30,6 +32,8 @@ def confirm_booking(client: httpx.Client, user_id: UUID, location_id: UUID, data
             body = {}
         code = body.get('code') if isinstance(body, dict) else None
         if code == 'PGRST202':
+            if data.standalone_line_keys:
+                raise HTTPException(503, 'Eseguire 042_manual_pack_exclusions.sql in Supabase per togliere articoli dai pack.') from error
             raise HTTPException(503, 'Eseguire 012_confirm_rental_booking.sql in Supabase.') from error
         if code in ('42P01', '42703'):
             raise HTTPException(503, 'Verifica le query 020 e 021 per le promozioni in Supabase.') from error

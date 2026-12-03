@@ -21,14 +21,20 @@ def calculate_quote(data: RentalQuoteRequest, items: list[dict], rates: list[dic
     pack_column = column.replace('daily_price_', 'pack_price_')
     main_boots = {}
     boot_mains = {}
+    standalone = set(data.standalone_line_keys)
+    valid_keys = {f"{item['id']}:{pair + 1}" if item.get('is_generic') else str(item['id'])
+                  for item in items for pair in range(data.pole_quantity if item.get('is_generic') else 1)}
+    if not standalone <= valid_keys:
+        raise HTTPException(422, 'Le esclusioni dai pack contengono righe non selezionate.')
     # Ogni attrezzo usa i primi scarponi compatibili ancora liberi.
     for identifier in data.inventory_ids:
         category = by_item[str(identifier)]['variant']['category']['code']
         boot_category = {'ski': 'ski_boots', 'snowboard': 'snowboard_boots'}.get(category)
-        if not boot_category:
+        if not boot_category or str(identifier) in standalone:
             continue
         boot_id = next((candidate for candidate in data.inventory_ids
                         if candidate not in boot_mains
+                        and str(candidate) not in standalone
                         and by_item[str(candidate)]['variant']['category']['code'] == boot_category), None)
         if boot_id:
             main_boots[identifier] = boot_id
@@ -44,11 +50,12 @@ def calculate_quote(data: RentalQuoteRequest, items: list[dict], rates: list[dic
         item = by_item[str(inventory_id)]
         quantity = data.pole_quantity if item.get('is_generic') else 1
         for pair in range(quantity):
+            line_key = f'{inventory_id}:{pair + 1}' if item.get('is_generic') else str(inventory_id)
             main_id = boot_mains.get(inventory_id)
             if item['variant']['category']['code'] == 'poles':
                 if pole_index < len(ski_ids):
                     main_id = ski_ids[pole_index]
-                pole_index += 1
+                    pole_index += 1
             is_pack = inventory_id in main_boots
             raw_price = 0 if main_id else by_group.get(str(item['group']['id']), {}).get(pack_column if is_pack else column)
             price = Decimal(str(raw_price)) if raw_price is not None else None
@@ -59,14 +66,10 @@ def calculate_quote(data: RentalQuoteRequest, items: list[dict], rates: list[dic
                 inventory_id=inventory_id, code=item['code'], brand=item['variant']['brand'],
                 model=item['variant']['model'], group_name=item['group']['name'],
                 daily_price=price, amount=amount,
-                line_key=f'{inventory_id}:{pair + 1}' if item.get('is_generic') else str(inventory_id),
+                line_key=line_key,
                 price_mode='included' if main_id else 'pack' if is_pack else 'single',
-                pack_main_id=inventory_id if is_pack else main_id,
+                pack_main_id=inventory_id if is_pack else None if item['variant']['category']['code'] == 'poles' else main_id,
             ))
-    pack_mains = {line.pack_main_id for line in lines if line.pack_main_id}
-    for line in lines:
-        if line.inventory_id in pack_mains:
-            line.pack_main_id = line.inventory_id
     percent = Decimal(str(hotel['discount'])) if hotel else Decimal('0')
     promotion = best_promotion_for_day(promotions or [], data.starts_on) if days == 1 else None
     # A parità di percentuale resta lo sconto albergo, senza cumulo.
@@ -78,6 +81,7 @@ def calculate_quote(data: RentalQuoteRequest, items: list[dict], rates: list[dic
     total = (subtotal * (100 - percent) / 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if subtotal is not None else None
     discount = subtotal - total if subtotal is not None else None
     return RentalQuoteRead(
+        standalone_line_keys=data.standalone_line_keys,
         starts_on=data.starts_on, ends_on=data.ends_on, days=days, items=lines,
         hotel=hotel, promotion=promotion, discount_percent=percent, subtotal=subtotal,
         discount_amount=discount, total=total, missing_rate_codes=missing,

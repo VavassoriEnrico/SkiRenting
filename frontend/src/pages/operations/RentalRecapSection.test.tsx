@@ -101,10 +101,26 @@ it('groups a daily pack with included boots and keeps separately priced poles ou
   render(<RentalRecapSection {...props} equipment={[item,boot,poles]}/>);
   await screen.findByText('Pack 1');
   const table=screen.getByRole('region',{name:'Prezzi del noleggio'});
-  const rows=within(table).getAllByRole('row').slice(1);
+  const rows=within(table).getAllByRole('row').filter(row=>row.querySelector('th[scope="row"]'));
   expect(within(rows[0]).getByRole('rowheader',{name:'+001'})).toBeTruthy();
-  expect(within(rows[1]).getByRole('rowheader',{name:'BOOT1'})).toBeTruthy();
-  expect(within(rows[2]).getByText('Incluso nel pack 1')).toBeTruthy();
+  expect(within(rows[1]).getByText('Gratuiti con gli sci')).toBeTruthy();
+  expect(within(rows[2]).getByRole('rowheader',{name:'BOOT1'})).toBeTruthy();
+  expect(within(rows[3]).getByText('Singolo')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Togli dal pack 1/})).toBeNull();
   expect(within(rows[3]).queryByText(/Incluso nel pack/)).toBeNull();
   expect(api.post).toHaveBeenCalledWith('/locations/site-a/rental-quote','token',expect.objectContaining({pole_quantity:2}),expect.any(AbortSignal));
+});
+
+it('shows skis and complimentary poles as single pricing and never offers to remove the poles', async () => {
+  const poles={...item,id:'poles',code:'1',is_generic:true,variant:{...item.variant,category:{id:'poles-category',code:'poles',name:'Bastoncini'}}};
+  api.post.mockResolvedValue({...quote,standalone_line_keys:[item.id],hotel:null,discount_percent:'0',discount_amount:'0',total:'48',items:[
+    {...quote.items[0],price_mode:'single',pack_main_id:null},
+    {...quote.items[0],inventory_id:'poles',line_key:'poles:1',code:'1',price_mode:'included',pack_main_id:null,daily_price:'0',amount:'0'},
+  ]});
+  render(<RentalRecapSection {...props} equipment={[item,poles]} standaloneLineKeys={[item.id]} onPackChange={vi.fn()}/>);
+  await screen.findByText('Gratuiti con gli sci');
+  expect(screen.queryByText('Pack 1')).toBeNull();
+  expect(screen.getByText('Singolo')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Riunisci in pack'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Togli dal pack/})).toBeNull();
 });

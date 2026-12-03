@@ -37,7 +37,7 @@ export function RentalPeriodFields({ value, onChange, notes = '', onNotesChange 
     <RentalSection id="rental-period" title="Periodo e albergo" className="rental-period-panel">
       <div className="rental-customer-body">
         <div className="rental-form-grid rental-period-fields">
-          <label>Data di inizio *<input type="date" required value={value.starts_on} onChange={(event) => onChange({ ...value, starts_on: event.target.value })} /></label>
+          <label>Data di inizio *<input type="date" required value={value.starts_on} onChange={(event) => onChange({ ...value, starts_on: event.target.value, ends_on: !value.ends_on || value.ends_on === value.starts_on ? event.target.value : value.ends_on })} /></label>
           <label>Rientro previsto *<input type="date" required min={value.starts_on || undefined} value={value.ends_on} aria-invalid={invalidPeriod || undefined} aria-describedby={invalidPeriod ? 'rental-period-error' : undefined} onChange={(event) => onChange({ ...value, ends_on: event.target.value })} /></label>
           <label className="rental-hotel-field">Albergo<select value={value.hotel} disabled={!hotels} onChange={(event) => onChange({ ...value, hotel: event.target.value })}>
             <option value="">Nessun albergo</option>

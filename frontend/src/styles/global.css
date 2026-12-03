@@ -1007,6 +1007,16 @@ h1 { margin: 0; font-size: 1.6875rem; font-weight: 700; letter-spacing: -0.8px; 
 .inventory-stock-dialog > .sale-dialog-footer { padding: 16px 28px; border-top-color: #ddd6fe; }
 .rental-stock-unit-dialog .sale-detail-section:nth-child(2) .sale-details-grid > div:nth-child(-n+3) dd { color: #6d28d9; font-size: 1.5rem; font-weight: 600; }
 .rental-stock-unit-dialog .sale-detail-section:nth-child(2) .sale-details-grid > div:last-child { grid-column: 1 / -1; }
+.rental-pack-toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.rental-equipment-controls { min-width: 0; margin: 0; padding: 0; border: 0; }
+.rental-recap-table.rental-seasonal-quote { min-width: 540px; }
+.rental-grouped-quote .rental-pack-heading th { padding: 14px 16px; border-top: 1px solid #ddd6fe; border-bottom: 1px solid #ede9fe; background: #f7f4ff; color: #6d28d9; font-size: 0.9375rem; text-transform: none; letter-spacing: 0; }
+.rental-grouped-quote .rental-pack-heading th > div { display: flex; align-items: center; gap: 24px; }
+.rental-grouped-quote tbody + tbody .rental-pack-heading th { border-top-width: 2px; }
+.rental-grouped-quote .rental-free-poles td, .rental-grouped-quote .rental-free-poles th { color: #64748b; }
+.rental-pack-toggle { padding: 3px 0; border: 0; background: transparent; color: #7c3aed; font: inherit; font-size: 0.75rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rental-pack-toggle:disabled { opacity: 0.5; cursor: default; }
+.rental-pack-toggle:focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; }
 @media (max-width: 700px) {
   .inventory-stock-dialog .sale-details-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .inventory-stock-dialog .inventory-detail-codes { grid-template-columns: 1fr; }

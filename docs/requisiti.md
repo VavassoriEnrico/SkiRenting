@@ -444,3 +444,46 @@ conteggi storici degli esemplari, conferme e riattivazione nelle sedi originali.
 Verificati 28 test frontend e build, incluse le viste magazzino condivise. Nessuna
 query Supabase aggiuntiva. Prossimo intervento: magazzini, secondo le indicazioni
 dell'utente ancora da fornire.
+
+3 dicembre 2026 — Esclusioni manuali dai pack: nel riepilogo di giornalieri e
+stagionali ogni riga abbinata offre Togli dal pack; Consenti pack permette di
+riattivare il riconoscimento automatico. Gli articoli esclusi non possono essere
+riabbinati ad altri: usano la tariffa singola, con ricalcolo dal backend. Le righe
+dei bastoncini generici sono indipendenti. La conferma conserva formule e prezzi;
+proroghe e storico continuano a leggere quelli salvati. Necessaria la query 042,
+da eseguire manualmente in Supabase; nessuna modifica remota eseguita.
+Nel nuovo noleggio giornaliero il rientro è precompilato uguale all'inizio, inclusa
+la regola dopo le 16. Se il periodo è ancora di un giorno segue i cambi di inizio;
+una data di rientro modificata per una durata maggiore viene mantenuta. Gli
+stagionali mantengono la data globale della stagione.
+Verificati 652 test backend su PostgreSQL locale (uno saltato), 37 test frontend
+mirati e build frontend. Test operativi reali da effettuare dopo la query 042.
+
+3 dicembre 2026 — Precisazione bastoncini: sci e bastoncini NON formano un pack.
+Si applica la tariffa singola dello sci con un paio di bastoncini gratuito per
+ogni paio di sci, indipendentemente dalle esclusioni manuali dal pack. Il pack
+richiede scarponi compatibili. Bastoncini soli o aggiuntivi seguono il loro listino.
+Vale per giornalieri e stagionali. Riepilogo, scheda, PDF e proroghe distinguono
+«Incluso con gli sci» da «Incluso nel pack»; niente esclusione manuale dei bastoncini.
+Necessaria la query 043, da applicare dopo la 042. Nessuna tabella aggiuntiva e
+nessuna modifica agli importi dei noleggi già confermati. Nessuna query remota
+eseguita dall'assistente. Verificati 658 test backend (uno saltato), 68 test frontend
+mirati e build frontend.
+
+3 dicembre 2026 — Riepilogo pack semplificato: tabella condivisa fra nuovi noleggi
+giornalieri e stagionali, con un'intestazione per Pack 1, Pack 2 ecc. e un unico
+pulsante Sciogli pack per abbinamento. Scioglierlo esclude sia attrezzo sia scarponi,
+senza riabbinamenti automatici ad altri articoli. I bastoncini gratuiti restano
+vicini agli sci con la dicitura «Gratuiti con gli sci»; gli altri articoli sono
+nella sezione Articoli singoli. Ripristina pack automatici azzera esplicitamente
+le esclusioni. Prezzi e conferma continuano a usare le query 042/043, senza
+migrazioni aggiuntive. Verificati 25 test frontend mirati e build.
+
+3 dicembre 2026 — Unico elenco del materiale nei nuovi noleggi giornalieri e
+stagionali: ricerca/codice rimangono sopra, rimozione spostata nella tabella con
+pack e prezzi. Le righe rimangono visibili e rimovibili anche senza cliente/date
+o durante errori di calcolo. Ogni rimozione del codice 1 decrementa di un solo
+paio. Il pulsante Riunisci in pack ripristina tutti gli abbinamenti automatici
+dopo uno scioglimento (prima denominato Ripristina pack automatici). Conferma
+bloccata finché i prezzi non sono aggiornati; selezione e rimozione disabilitate
+durante la conferma. Nessuna nuova query Supabase richiesta.

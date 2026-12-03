@@ -17,7 +17,7 @@ export function rentalDocumentFromBooking(booking:HistoryDetails,locationName:st
   const legacy=!!booking.is_legacy;
   const rows=seasonalPackRows(booking.items.map(item=>({item,
     id:item.code_snapshot==='1'?item.id:(item.rental_inventory_id||item.id),
-    pricing:item.seasonal_pricing,mainId:item.seasonal_pack_main_id})));
+    pricing:item.seasonal_pricing,mainId:item.seasonal_pack_main_id,includedWithSkis:item.code_snapshot==='1'})));
   return {
     demo:false,rentalKind:legacy?'legacy':booking.rental_kind==='seasonal'?'seasonal':'daily',
     number:legacy?`Storico ${booking.legacy_code||booking.booking_number}`:String(booking.booking_number),

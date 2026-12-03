@@ -52,18 +52,19 @@ it('adds the management card and saves one global delivery date and total single
   expect(screen.getByLabelText('SCARPONI · Singolo (€)')).toBeTruthy();
 });
 
-it.each([false,true])('automatically creates a seasonal pack with optional poles (%s)',async(withPoles)=>{
+it.each([{withPoles:false,excludeBoot:false},{withPoles:true,excludeBoot:false},{withPoles:false,excludeBoot:true},{withPoles:true,excludeBoot:true}])('creates automatic seasonal packs and preserves manual exclusions (%j)',async({withPoles,excludeBoot})=>{
   const selectedItems=withPoles?items:[base,boot];
   mocks.post.mockImplementation((path:string,_token:string,data:any)=>{
     if(path.endsWith('/seasonal-bookings'))return Promise.resolve({id:'booking',booking_number:130,starts_on:data.starts_on,ends_on:season.return_date,status:'confirmed',total:'150',paid_amount:'0',balance:'150',rental_kind:'seasonal'});
-    const bundled=[base,boot].every(item=>data.inventory_ids.includes(item.id));
+    const bundled=[base,boot].every(item=>data.inventory_ids.includes(item.id)) && !(data.standalone_line_keys||[]).includes(boot.id);
     const bundles=bundled?[{main_id:base.id,boot_id:boot.id,pole_id:data.inventory_ids.includes(pole.id)?pole.id:null}]:[];
     const lines=data.inventory_ids.map((id:string)=>{
       const item=items.find(item=>item.id===id)!;
-      const amount=bundled?(id===base.id?'150':'0'):(id===base.id?'100':id===boot.id?'50':'30');
-      return{inventory_id:id,code:item.code,brand:item.variant.brand,model:item.variant.model,group_name:item.group.name,daily_price:null,amount,price_mode:bundled?(id===base.id?'pack':'included'):'single',pack_main_id:bundled?base.id:null};
+      const freePole=id===pole.id&&data.inventory_ids.includes(base.id);
+      const amount=freePole?'0':bundled?(id===base.id?'150':'0'):(id===base.id?'100':id===boot.id?'60':'30');
+      return{inventory_id:id,code:item.code,brand:item.variant.brand,model:item.variant.model,group_name:item.group.name,daily_price:null,amount,price_mode:freePole?'included':bundled?(id===base.id?'pack':'included'):'single',pack_main_id:bundled&&!freePole?base.id:null};
     });
-    return Promise.resolve({season,bundles,starts_on:data.starts_on,ends_on:season.return_date,days:151,hotel:null,discount_percent:'0',subtotal:String(lines.reduce((sum:number,line:any)=>sum+Number(line.amount),0)),discount_amount:'0',total:String(lines.reduce((sum:number,line:any)=>sum+Number(line.amount),0)),items:lines,missing_rate_codes:[]});
+    return Promise.resolve({standalone_line_keys:data.standalone_line_keys||[],season,bundles,starts_on:data.starts_on,ends_on:season.return_date,days:151,hotel:null,discount_percent:'0',subtotal:String(lines.reduce((sum:number,line:any)=>sum+Number(line.amount),0)),discount_amount:'0',total:String(lines.reduce((sum:number,line:any)=>sum+Number(line.amount),0)),items:lines,missing_rate_codes:[]});
   });
   render(<MemoryRouter><RentalCustomerPage seasonal/></MemoryRouter>);
   await screen.findByLabelText('Consegna stagionale');
@@ -79,12 +80,23 @@ it.each([false,true])('automatically creates a seasonal pack with optional poles
   expect(screen.queryByLabelText('Formula SCI1')).toBeNull();
   await waitFor(()=>expect(screen.getByText('Totale stagionale').parentElement?.textContent?.replace(/\s/g,'')).toContain('150,00€'));
   expect(screen.getByText('Pack 1')).toBeTruthy();
-  expect(screen.getAllByText('Incluso nel pack 1')).toHaveLength(selectedItems.length-1);
+  expect(screen.getAllByText('Incluso nel pack')).toHaveLength(1);
+  if(withPoles){
+    expect(screen.getByText('Gratuiti con gli sci')).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Togli dal pack POLE1'})).toBeNull();
+  }
+  if(excludeBoot){
+    fireEvent.click(screen.getByRole('button',{name:'Sciogli pack 1'}));
+    expect((screen.getByRole('button',{name:'Conferma stagionale'}) as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByRole('button',{name:'Riunisci in pack'});
+    expect(screen.queryByText('Pack 1')).toBeNull();
+  }
   fireEvent.click(await screen.findByRole('radio',{name:'Paga dopo'}));
   fireEvent.click(screen.getByRole('button',{name:'Conferma stagionale'}));
   await screen.findByRole('heading',{name:'Noleggio stagionale n. 130 confermato'});
   const call=mocks.post.mock.calls.find(call=>call[0].endsWith('/seasonal-bookings'))!;
-  expect(call[2]).toMatchObject({season_id:season.id,expected_return_date:season.return_date,inventory_ids:selectedItems.map(item=>item.id),expected_total:'150',payment:null});
+  expect(call[2]).toMatchObject({season_id:season.id,expected_return_date:season.return_date,inventory_ids:selectedItems.map(item=>item.id),expected_total:excludeBoot?'160':'150',payment:null});
+  if(excludeBoot) expect(call[2].standalone_line_keys).toEqual([base.id,boot.id]);
   expect(call[2].ends_on).toBeUndefined();
   expect(call[2].bundles).toBeUndefined();
   expect(mocks.get.mock.calls.some(call=>call[0]==='/hotels')).toBe(false);

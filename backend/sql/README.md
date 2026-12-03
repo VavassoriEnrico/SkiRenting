@@ -1,5 +1,26 @@
 # Query per il database
 
+## Bastoncini inclusi con gli sci (043)
+
+Dopo la 042, eseguire tutto [043_poles_included_with_skis.sql](043_poles_included_with_skis.sql).
+Sci e bastoncini usano la tariffa dello sci singolo: un paio di bastoncini è
+gratuito per ogni paio di sci, anche se sci o scarponi sono esclusi dal pack.
+Il pack riguarda soltanto sci/scarponi oppure snowboard/scarponi compatibili.
+Le righe gratuite restano registrate come incluse per mantenere zero anche nelle
+proroghe, senza collegamento al pack. I bastoncini presi da soli o in più rispetto
+agli sci usano il proprio listino. Vale per giornalieri e stagionali.
+Non crea tabelle e non modifica i prezzi delle prenotazioni già salvate.
+
+## Esclusioni manuali dai pack (042)
+
+Dopo la 041, eseguire tutto [042_manual_pack_exclusions.sql](042_manual_pack_exclusions.sql)
+nel SQL Editor. Aggiorna il calcolo e la conferma dei noleggi giornalieri e stagionali:
+ogni articolo escluso dal pack usa la propria tariffa singola. La successiva 043
+mantiene sempre gratuiti i bastoncini abbinati agli sci. Non crea tabelle né modifica
+i noleggi esistenti: formula, collegamenti e prezzi restano nelle righe già previste.
+Le RPC dedicate impediscono di ignorare le scelte se la migrazione non è installata.
+Proroghe e sostituzioni continuano a usare la composizione salvata.
+
 Questi file si eseguono manualmente nel SQL Editor di Supabase. Non sono stati
 applicati al progetto remoto dall'assistente e non modificano automaticamente il frontend.
 

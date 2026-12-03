@@ -18,7 +18,7 @@ def seasonal_error(error: httpx.HTTPError):
             body={}
         code=body.get('code') if isinstance(body,dict) else None
         if code in ('PGRST205','PGRST202','42P01','42703','PGRST204'):
-            return HTTPException(503,'Verifica 023_seasonal_rentals.sql e 029_delete_rental_bookings.sql in Supabase.')
+            return HTTPException(503,'Verifica 023_seasonal_rentals.sql, 029_delete_rental_bookings.sql e 042_manual_pack_exclusions.sql in Supabase.')
         if code=='42501': return HTTPException(403,'Operazione stagionale non autorizzata.')
         if code=='23505': return HTTPException(409,'Esiste già una stagione con questo nome.')
         if code=='P0002': return HTTPException(404,'Stagione o tariffa non trovata.')
@@ -49,6 +49,8 @@ def quote(client: httpx.Client, user_id: UUID, location_id: UUID, data):
 def confirm(client: httpx.Client, user_id: UUID, location_id: UUID, data):
     get_authorized_location(client,user_id,location_id)
     payload=data.model_dump(mode='json',exclude={'booking_id'})
+    if not data.standalone_line_keys:
+        payload.pop('standalone_line_keys')
     if data.pole_quantity == 1:
         payload.pop('pole_quantity')
     if data.payment: payload['payment']=payment_payload(data.payment)

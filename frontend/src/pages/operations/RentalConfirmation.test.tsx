@@ -42,6 +42,34 @@ async function fillRental() {
 }
 
 describe('Conferma noleggio', () => {
+  it('recalculates a manual pack exclusion, can restore it, and sends the choice on confirmation', async () => {
+    const boot = {...item, id:'boot-one', code:'BOOT1', variant:{...item.variant, category:{id:'boots',code:'ski_boots',name:'Scarponi sci'}}};
+    mocks.get.mockImplementation((path:string) => Promise.resolve(path==='/customers' ? [customer] : path==='/hotels' ? [] : {categories:[item.variant.category,boot.variant.category],items:[item,boot]}));
+    mocks.post.mockImplementation((path, token, data, signal) => {
+      if(path.endsWith('/rental-bookings')) return mocks.confirm(path, token, data, signal);
+      const excluded = data.standalone_line_keys || [];
+      const packed = data.inventory_ids.includes(boot.id) && !excluded.includes(boot.id);
+      return Promise.resolve({...data, standalone_line_keys:excluded, days:3, hotel:null, discount_percent:'0', discount_amount:'0',
+        subtotal:packed?'60':'78',total:packed?'60':'78',missing_rate_codes:[],
+        items:data.inventory_ids.map((id:string) => ({inventory_id:id,code:id===item.id?item.code:boot.code,brand:'Marca',model:'Modello',group_name:'RACE',daily_price:id===item.id?'16':'10',amount:id===item.id?'48':'30',price_mode:packed?(id===item.id?'pack':'included'):'single',pack_main_id:packed?item.id:null}))});
+    });
+    await fillRental();
+    change('Codice materiale', 'BOOT1');
+    fireEvent.click(screen.getByRole('button', {name:'Aggiungi codice'}));
+    fireEvent.click(await screen.findByRole('button', {name:'Sciogli pack 1'}));
+    const confirmButton = screen.getByRole('button', {name:'Conferma noleggio'}) as HTMLButtonElement;
+    expect(confirmButton.disabled).toBe(true);
+    fireEvent.click(await screen.findByRole('button', {name:'Riunisci in pack'}));
+    fireEvent.click(await screen.findByRole('button', {name:'Sciogli pack 1'}));
+    await screen.findByRole('button', {name:'Riunisci in pack'});
+    expect(screen.queryByText('Pack 1')).toBeNull();
+    fireEvent.click(await screen.findByRole('radio', {name:'Paga dopo'}));
+    await waitFor(() => expect(confirmButton.disabled).toBe(false));
+    fireEvent.click(confirmButton);
+    await screen.findByRole('heading', {name:'Noleggio n. 125 confermato'});
+    expect(mocks.confirm.mock.calls[0][2]).toMatchObject({standalone_line_keys:['item-one','boot-one'],expected_total:'78'});
+  });
+
   it('requires valid pricing and payment choice, then confirms pay later with no payment row', async () => {
     await fillRental();
     change('Note prenotazione', ' Ritiro alle 9\nDue persone ');

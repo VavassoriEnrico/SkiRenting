@@ -13,7 +13,7 @@ export function RentalExtensionDialog({booking,token,locationId,locationName,onC
  const [endsOn,setEndsOn]=useState(()=>nextRentalEnd(booking.ends_on));
  const [quote,setQuote]=useState<RentalExtensionQuote|null>(null),[busy,setBusy]=useState<'quote'|'confirm'|null>(null),[uncertain,setUncertain]=useState(false),[error,setError]=useState('');
  useEffect(()=>{dialog.current?.showModal();return()=>request.current?.abort();},[]);
- const rows=seasonalPackRows((quote?.items||[]).map(item=>({item,id:item.code==='1'?item.id:booking.items.find(line=>line.id===item.id)?.rental_inventory_id||item.id,pricing:item.price_mode,mainId:item.pack_main_id})));
+ const rows=seasonalPackRows((quote?.items||[]).map(item=>({item,id:item.code==='1'?item.id:booking.items.find(line=>line.id===item.id)?.rental_inventory_id||item.id,pricing:item.price_mode,mainId:item.pack_main_id,includedWithSkis:item.code==='1'})));
  const matches=quote?.ends_on===endsOn;
  async function calculate(){
   if(inFlight.current||pending.current)return;setError('');

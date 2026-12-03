@@ -34,7 +34,8 @@ describe('Dati reali della scheda noleggio',()=>{
         ...['pole-one','pole-two'].map(id=>({...line,id,rental_inventory_id:'generic-pole',code_snapshot:'1',seasonal_pricing:'included' as const,seasonal_pack_main_id:'unit',amount:'0'}))]},'Boscone');
     expect(data.kind).toBe('Stagionale');expect(data.items.map(item=>item.code)).toEqual(['SCI001','SCA001','1','1']);
     expect(data.items[0]).toMatchObject({pack:'Pack 1',totalCents:18000,dailyCents:null});
-    expect(data.items.slice(1).every(item=>item.included&&item.pack==='Incluso nel pack 1')).toBe(true);
+    expect(data.items[1]).toMatchObject({included:true,pack:'Incluso nel pack 1'});
+    expect(data.items.slice(2).every(item=>item.included&&item.pack==='Incluso con gli sci')).toBe(true);
     const pdf=createRentalDocument(data,defaultRentalDocumentSettings).output();
     expect(pdf).not.toContain('Al giorno');expect(pdf).not.toContain('FACSIMILE');expect(pdf).not.toContain('DATI DI PROVA');
   });

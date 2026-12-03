@@ -85,7 +85,9 @@ def confirmation_database():
                              '038_retired_inventory_actions.sql', '038_retired_inventory_actions.sql',
                              '039_rental_extensions.sql', '039_rental_extensions.sql',
                              '040_rental_item_exchanges.sql', '040_rental_item_exchanges.sql',
-                             '041_repair_with_rental_return.sql', '041_repair_with_rental_return.sql']:
+                             '041_repair_with_rental_return.sql', '041_repair_with_rental_return.sql',
+                             '042_manual_pack_exclusions.sql', '042_manual_pack_exclusions.sql',
+                             '043_poles_included_with_skis.sql', '043_poles_included_with_skis.sql']:
                     conn.execute((folder / file).read_text(), prepare=False)
                 conn.execute("insert into customers(id,first_name,last_name,phone) values(%s,'Mario','Rossi','+39 333001234')", (USER_A,))
                 group = str(conn.execute("select id from material_groups where name='ALLMOUNTAIN'").fetchone()[0])
@@ -124,8 +126,110 @@ def payload(ids, **changes):
 
 
 def confirm(conn, data, booking_id=None, site=SITE_A):
-    return conn.execute('select skirenting_confirm_rental_booking(%s,%s,%s)',
+    function = 'skirenting_confirm_rental_booking_with_pack_choices' if data.get('standalone_line_keys') else 'skirenting_confirm_rental_booking'
+    return conn.execute(f'select {function}(%s,%s,%s)',
                         (site, booking_id or str(uuid4()), Jsonb(data))).fetchone()[0]
+
+
+@pytest.mark.parametrize('excluded_main', [False, True])
+def test_daily_manual_pack_exclusion_is_priced_and_saved_atomically(setup, excluded_main):
+    conn, ids, _, group = setup
+    _, selection = seasonal_setup(conn, ids)
+    boot = selection['inventory_ids'][1]
+    conn.execute('update rental_rates set pack_price_1_day=25 where group_id=%s', (group,))
+    conn.execute('update rental_rates set daily_price_1_day=10 where group_id=(select group_id from rental_inventory where id=%s)', (boot,))
+    excluded = [ids[0] if excluded_main else boot]
+    data = payload(ids, ends_on='2026-12-01', inventory_ids=[ids[0], boot], standalone_line_keys=excluded, expected_total='30')
+    with pytest.raises(psycopg.errors.RaiseException, match='Aggiorna i prezzi'), conn.transaction():
+        confirm(conn, {**data, 'expected_total': '25'})
+    booking_id = str(uuid4())
+    result = confirm(conn, data, booking_id)
+    assert result['total'] == 30
+    assert conn.execute('select seasonal_pricing,seasonal_pack_main_id from rental_booking_items where booking_id=%s', (booking_id,)).fetchall() == [('single', None), ('single', None)]
+    assert confirm(conn, data, booking_id) == result
+    with pytest.raises(psycopg.errors.RaiseException, match='dati diversi'), conn.transaction():
+        confirm(conn, {**data, 'standalone_line_keys': []}, booking_id)
+
+
+def test_daily_poles_stay_free_regardless_of_pack_exclusions_without_forming_pack(setup):
+    conn, ids, _, _ = setup
+    generic, group = conn.execute("select id::text,group_id from rental_inventory where code='1' and is_generic").fetchone()
+    conn.execute('update rental_rates set daily_price_1_day=5 where group_id=%s', (group,))
+    result = confirm(conn, payload(ids, ends_on='2026-12-01', inventory_ids=[ids[0], generic], pole_quantity=2,
+                                   standalone_line_keys=[f'{generic}:1'], expected_total='25'))
+    assert result['total'] == 25
+    rows = conn.execute('select amount,seasonal_pricing,seasonal_pack_main_id::text from rental_booking_items where booking_id=%s and rental_inventory_id=%s order by amount', (result['id'], generic)).fetchall()
+    assert rows == [(0, 'included', None), (5, 'single', None)]
+    assert conn.execute('select seasonal_pack_main_id::text from rental_booking_items where booking_id=%s and rental_inventory_id=%s', (result['id'], ids[0])).fetchone()[0] is None
+
+
+@pytest.mark.parametrize('kind', ['daily', 'seasonal'])
+@pytest.mark.parametrize('exclude', ['main', 'boot'])
+def test_excluding_ski_or_boot_does_not_remove_free_poles(setup, kind, exclude):
+    conn, ids, _, group = setup
+    season, selection = seasonal_setup(conn, ids)
+    boot = selection['inventory_ids'][1]
+    generic = conn.execute("select id::text from rental_inventory where code='1' and is_generic").fetchone()[0]
+    conn.execute('update rental_rates set pack_price_1_day=25 where group_id=%s', (group,))
+    conn.execute('update rental_rates set daily_price_1_day=10 where group_id=(select group_id from rental_inventory where id=%s)', (boot,))
+    conn.execute('update seasonal_rates set single_price=40 where group_id=(select group_id from rental_inventory where id=%s)', (boot,))
+    choices = [ids[0] if exclude == 'main' else boot]
+    if kind == 'daily':
+        result = confirm(conn, payload(ids, ends_on='2026-12-01', inventory_ids=[ids[0], boot, generic],
+                                       standalone_line_keys=choices, expected_total='30'))
+    else:
+        data = {**selection, 'inventory_ids': [ids[0], boot, generic], 'standalone_line_keys': choices,
+                'customer_id': USER_A, 'expected_return_date': season['return_date'], 'expected_total': '140', 'payment': None}
+        quote = conn.execute('select skirenting_seasonal_quote(%s,%s)', (SITE_A, Jsonb(data))).fetchone()[0]
+        assert quote['total'] == 140 and quote['bundles'] == []
+        result = conn.execute('select skirenting_confirm_seasonal_rental(%s,%s,%s)', (SITE_A, str(uuid4()), Jsonb(data))).fetchone()[0]
+    rows = conn.execute('select rental_inventory_id::text,amount,seasonal_pricing,seasonal_pack_main_id from rental_booking_items where booking_id=%s', (result['id'],)).fetchall()
+    assert all(row[3] is None for row in rows)
+    assert next(row for row in rows if row[0] == generic)[1:] == (0, 'included', None)
+    assert sum(row[1] for row in rows) == (30 if kind == 'daily' else 140)
+    assert all(row[2] == 'single' for row in rows if row[0] != generic)
+
+
+@pytest.mark.parametrize('excluded_main', [False, True])
+def test_seasonal_manual_pack_exclusion_matches_saved_booking(setup, excluded_main):
+    conn, ids, *_ = setup
+    season, data = seasonal_setup(conn, ids)
+    boot = data['inventory_ids'][1]
+    conn.execute('update seasonal_rates set single_price=40 where group_id=(select group_id from rental_inventory where id=%s)', (boot,))
+    data.update(inventory_ids=[ids[0], boot], standalone_line_keys=[ids[0] if excluded_main else boot])
+    quote = conn.execute('select skirenting_seasonal_quote_with_pack_choices(%s,%s)', (SITE_A, Jsonb(data))).fetchone()[0]
+    assert quote['total'] == 140 and quote['bundles'] == []
+    assert all(line['price_mode'] == 'single' and line['pack_main_id'] is None for line in quote['items'])
+    assert quote['standalone_line_keys'] == data['standalone_line_keys']
+    request = {**data, 'customer_id': USER_A, 'expected_return_date': season['return_date'], 'expected_total': '140', 'payment': None}
+    booking_id = str(uuid4())
+    result = conn.execute('select skirenting_confirm_seasonal_rental_with_pack_choices(%s,%s,%s)', (SITE_A, booking_id, Jsonb(request))).fetchone()[0]
+    assert result['total'] == 140
+    assert conn.execute('select count(*) from rental_booking_items where booking_id=%s and seasonal_pricing=\'single\' and seasonal_pack_main_id is null', (booking_id,)).fetchone()[0] == 2
+    assert conn.execute('select skirenting_confirm_seasonal_rental_with_pack_choices(%s,%s,%s)', (SITE_A, booking_id, Jsonb(request))).fetchone()[0] == result
+
+
+def test_seasonal_poles_stay_free_regardless_of_pack_exclusions_without_forming_pack(setup):
+    conn, ids, *_ = setup
+    _, data = seasonal_setup(conn, ids)
+    generic, group = conn.execute("select id::text,group_id from rental_inventory where code='1' and is_generic").fetchone()
+    conn.execute('update seasonal_rates set single_price=5 where group_id=%s', (group,))
+    data.update(inventory_ids=[ids[0], generic], pole_quantity=2, standalone_line_keys=[f'{generic}:1'])
+    quote = conn.execute('select skirenting_seasonal_quote_with_pack_choices(%s,%s)', (SITE_A, Jsonb(data))).fetchone()[0]
+    assert quote['total'] == 105
+    lines = {line['line_key']: line for line in quote['items']}
+    assert lines[f'{generic}:1']['price_mode'] == 'included' and lines[f'{generic}:1']['amount'] == 0
+    assert lines[f'{generic}:2']['price_mode'] == 'single' and lines[f'{generic}:2']['amount'] == 5
+    assert lines[f'{generic}:1']['pack_main_id'] is None
+    assert lines[ids[0]]['pack_main_id'] is None
+
+
+@pytest.mark.parametrize('choices', [None, 'wrong', ['wrong'], [str(uuid4())]])
+def test_invalid_manual_pack_exclusions_are_rejected_without_writing(setup, choices):
+    conn, ids, *_ = setup
+    with pytest.raises(psycopg.errors.InvalidParameterValue), conn.transaction():
+        confirm(conn, payload(ids, standalone_line_keys=choices))
+    assert conn.execute('select count(*) from rental_bookings').fetchone()[0] == 0
 
 
 def test_deposit_snapshots_and_idempotent_retry(setup):
@@ -733,7 +837,7 @@ def test_seasonal_pack_has_one_total_and_occupies_all_codes_idempotently(setup):
     assert quote['total']==150 and quote['ends_on']=='2027-04-30'
     assert sorted(line['amount'] for line in quote['items'])==[0,0,150]
     assert sorted(line['price_mode'] for line in quote['items'])==['included','included','pack']
-    assert quote['bundles']==[{'main_id':ids[0],'boot_id':data['inventory_ids'][1],'pole_id':data['inventory_ids'][2]}]
+    assert quote['bundles']==[{'main_id':ids[0],'boot_id':data['inventory_ids'][1],'pole_id':None}]
     booking_id=str(uuid4())
     request={**data,'customer_id':USER_A,'expected_return_date':season['return_date'],'expected_total':'150','payment':None}
     result=conn.execute('select skirenting_confirm_seasonal_rental(%s,%s,%s)',(SITE_A,booking_id,Jsonb(request))).fetchone()[0]
@@ -781,7 +885,7 @@ def test_seasonal_automatic_pack_never_reuses_boots_or_poles(setup):
         request={**data,'inventory_ids':[*mains,*data['inventory_ids'][1:]]}
         quote=conn.execute('select skirenting_seasonal_quote(%s,%s)',(SITE_A,Jsonb(request))).fetchone()[0]
         assert quote['total']==250
-        assert quote['bundles']==[{'main_id':mains[0],'boot_id':data['inventory_ids'][1],'pole_id':data['inventory_ids'][2]}]
+        assert quote['bundles']==[{'main_id':mains[0],'boot_id':data['inventory_ids'][1],'pole_id':None}]
         assert sorted(line['price_mode'] for line in quote['items'])==['included','included','pack','single']
 
 
@@ -831,7 +935,7 @@ def test_seasonal_pack_requires_compatible_boots(setup):
     snow_boot=conn.execute('select skirenting_create_rental_item(%s,%s)',(SITE_A,Jsonb(body))).fetchone()[0]['id']
     request={**data,'inventory_ids':[ids[0],snow_boot,data['inventory_ids'][2]]}
     quote=conn.execute('select skirenting_seasonal_quote(%s,%s)',(SITE_A,Jsonb(request))).fetchone()[0]
-    assert quote['bundles']==[{'main_id':ids[0],'boot_id':None,'pole_id':data['inventory_ids'][2]}]
+    assert quote['bundles']==[]
     assert next(line for line in quote['items'] if line['inventory_id']==snow_boot)['price_mode']=='single'
 
 
@@ -899,7 +1003,7 @@ def test_generic_poles_reuse_across_bookings_and_sites_with_correct_price(setup,
         assert result['total']==int(expected)
         pole_line=conn.execute('select amount,seasonal_pack_main_id from rental_booking_items where booking_id=%s and rental_inventory_id=%s',(result['id'],generic)).fetchone()
         assert pole_line[0]==(0 if len(selected)==2 else 5)
-        assert (str(pole_line[1]) if pole_line[1] else None)==(selected[0] if len(selected)==2 else None)
+        assert pole_line[1] is None
     assert conn.execute('select count(*) from rental_booking_items where rental_inventory_id=%s and returned_at is null',(generic,)).fetchone()[0]==3
 
 
@@ -958,7 +1062,7 @@ def test_multiple_generic_poles_have_distinct_lines_and_one_free_pair_per_ski(se
     assert result['total']==expected
     lines=conn.execute('select amount,seasonal_pack_main_id::text from rental_booking_items where booking_id=%s and rental_inventory_id=%s order by amount',(result['id'],generic)).fetchall()
     assert [line[0] for line in lines]==([0,0,5] if with_skis else [5,5,5])
-    assert {line[1] for line in lines if line[1]}==(set(ids) if with_skis else set())
+    assert all(line[1] is None for line in lines)
     assert conn.execute('select count(*) from rental_booking_items where booking_id=%s and is_generic',(result['id'],)).fetchone()[0]==3
 
 
@@ -2039,7 +2143,8 @@ def test_seasonal_exchange_preserves_pack_global_end_and_amount(setup):
     row=conn.execute('select rental_kind,ends_on::text from rental_bookings where id=%s',(booking_id,)).fetchone()
     assert row==('seasonal',season['return_date'])
     assert conn.execute('select sum(amount) from rental_booking_items where booking_id=%s',(booking_id,)).fetchone()[0]==150
-    assert {str(row[0]) for row in conn.execute('select seasonal_pack_main_id from rental_booking_items where booking_id=%s',(booking_id,))}=={ids[1]}
+    assert {str(row[0]) for row in conn.execute('select seasonal_pack_main_id from rental_booking_items where booking_id=%s and seasonal_pack_main_id is not null',(booking_id,))}=={ids[1]}
+    assert conn.execute("select seasonal_pack_main_id from rental_booking_items where booking_id=%s and code_snapshot='POLE-ST'",(booking_id,)).fetchone()[0] is None
 
 
 def send_with_return(conn,repair_id,booking_id=None,code='+001',site=SITE_A,kind='edges_and_wax',notes='Lavoro'):

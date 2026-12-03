@@ -92,13 +92,13 @@ def api(monkeypatch):
             for existing in seasons: existing['is_current']=False
             seasons[:]=[entry for entry in seasons if entry['id']!=row['id']]+[row]
             return httpx.Response(200,json=row)
-        if request.url.path in ('/rest/v1/rpc/skirenting_seasonal_quote','/rest/v1/rpc/skirenting_confirm_seasonal_rental'):
+        if request.url.path in ('/rest/v1/rpc/skirenting_seasonal_quote','/rest/v1/rpc/skirenting_confirm_seasonal_rental','/rest/v1/rpc/skirenting_seasonal_quote_with_pack_choices','/rest/v1/rpc/skirenting_confirm_seasonal_rental_with_pack_choices'):
             data=json.loads(request.content)
             assert data['p_location_id']==LOCATION_A
             state['seasonal_payload']=data
             if state.get('seasonal_error'):
                 return httpx.Response(400,json={'code':state['seasonal_error'],'message':'Prezzi stagionali cambiati'})
-            if request.url.path.endswith('quote'):
+            if '/skirenting_seasonal_quote' in request.url.path:
                 return httpx.Response(200,json=state['seasonal_quote'])
             payload=data['p_data']
             return httpx.Response(200,json={'id':data['p_booking_id'],'booking_number':130,'starts_on':payload['starts_on'],
@@ -215,7 +215,7 @@ def api(monkeypatch):
             if state.get('return_error'):
                 return httpx.Response(400, json={'code': state['return_error'], 'message': 'Codice non disponibile'})
             return httpx.Response(200, json={'booking_id': state['bookings'][0]['id']})
-        if request.url.path == "/rest/v1/rpc/skirenting_confirm_rental_booking":
+        if request.url.path in ("/rest/v1/rpc/skirenting_confirm_rental_booking", "/rest/v1/rpc/skirenting_confirm_rental_booking_with_pack_choices"):
             data = json.loads(request.content)
             assert data["p_location_id"] == LOCATION_A
             state["confirmation_payload"] = data
@@ -1184,6 +1184,27 @@ BOOKING_DATA = {
     "booking_id": USER_ID, "customer_id": USER_ID, "starts_on": "2026-12-01", "ends_on": "2026-12-03",
     "inventory_ids": [LOCATION_A], "hotel_id": None, "expected_total": "100.00", "payment": None,
 }
+
+
+def test_daily_pack_exclusions_use_versioned_rpc_and_require_migration(api):
+    client, state = api
+    body = {**BOOKING_DATA, 'standalone_line_keys': [LOCATION_A]}
+    path = f'/api/v1/locations/{LOCATION_A}/rental-bookings'
+    assert client.post(path, headers=HEADERS, json=body).status_code == 201
+    assert state['confirmation_payload']['p_data']['standalone_line_keys'] == [LOCATION_A]
+    assert any(request.url.path.endswith('skirenting_confirm_rental_booking_with_pack_choices') for request in state['requests'])
+    state['confirmation_error'] = 'PGRST202'
+    response = client.post(path, headers=HEADERS, json=body)
+    assert response.status_code == 503 and '042_manual_pack_exclusions.sql' in response.json()['detail']
+
+
+@pytest.mark.parametrize('choices', [[USER_ID], [LOCATION_A, LOCATION_A], [f'{LOCATION_A}:0']])
+def test_pack_exclusions_must_identify_distinct_selected_rows(api, choices):
+    client, state = api
+    response = client.post(f'/api/v1/locations/{LOCATION_A}/rental-bookings', headers=HEADERS,
+                           json={**BOOKING_DATA, 'standalone_line_keys': choices})
+    assert response.status_code == 422
+    assert 'confirmation_payload' not in state
 
 
 def test_confirm_booking_converts_italian_payment_time_and_calls_one_rpc(api):
@@ -2178,7 +2199,7 @@ def test_booking_lists_expose_formula_from_saved_pack_rows(api,kind,formula):
     path=f'/api/v1/locations/{LOCATION_A}/'+(f'seasonal-bookings?season_id={USER_ID}' if kind=='seasonal' else 'rental-bookings?scope=all')
     response=client.get(path,headers=HEADERS)
     assert response.status_code==200
-    assert response.json()[0]['rental_formula']==('pack' if formula=='poles_pack' else formula)
+    assert response.json()[0]['rental_formula']==('single' if formula=='poles_pack' else formula)
 
 
 @pytest.mark.parametrize('kind',['daily','seasonal'])

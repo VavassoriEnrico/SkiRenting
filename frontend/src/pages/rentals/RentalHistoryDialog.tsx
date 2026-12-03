@@ -27,7 +27,7 @@ export function RentalHistoryDialog({ id, locationId, locationName, token, onClo
   const [attempt, setAttempt] = useState(0);
   const { operator } = useAuth();
   const operatorName = (id: string | null) => operator?.profile.id === id ? operator.profile.name : id || 'Non indicato';
-  const itemRows = seasonalPackRows((data?.items || []).map(item => ({ item, id: item.code_snapshot==='1'?item.id:(item.rental_inventory_id||item.id), pricing: item.seasonal_pricing, mainId: item.seasonal_pack_main_id })));
+  const itemRows = seasonalPackRows((data?.items || []).map(item => ({ item, id: item.code_snapshot==='1'?item.id:(item.rental_inventory_id||item.id), pricing: item.seasonal_pricing, mainId: item.seasonal_pack_main_id, includedWithSkis: item.code_snapshot==='1' })));
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     const controller = new AbortController();

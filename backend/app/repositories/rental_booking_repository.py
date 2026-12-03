@@ -5,7 +5,8 @@ import httpx
 
 
 def confirm_booking(client: httpx.Client, location_id: UUID, booking_id: UUID, data: dict) -> dict:
-    response = client.post('/rest/v1/rpc/skirenting_confirm_rental_booking', json={
+    function = 'skirenting_confirm_rental_booking_with_pack_choices' if data.get('standalone_line_keys') else 'skirenting_confirm_rental_booking'
+    response = client.post(f'/rest/v1/rpc/{function}', json={
         'p_location_id': str(location_id), 'p_booking_id': str(booking_id), 'p_data': data,
     })
     response.raise_for_status()

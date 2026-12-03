@@ -37,13 +37,18 @@ def update_rate(client: httpx.Client, rate_id: UUID, data):
 
 
 def quote(client: httpx.Client, location_id: UUID, data):
-    response=client.post('/rest/v1/rpc/skirenting_seasonal_quote',json={'p_location_id':str(location_id),'p_data':data.model_dump(mode='json')})
+    function = 'skirenting_seasonal_quote_with_pack_choices' if data.standalone_line_keys else 'skirenting_seasonal_quote'
+    payload = data.model_dump(mode='json')
+    if not data.standalone_line_keys:
+        payload.pop('standalone_line_keys')
+    response=client.post(f'/rest/v1/rpc/{function}',json={'p_location_id':str(location_id),'p_data':payload})
     response.raise_for_status()
     return response.json()
 
 
 def confirm(client: httpx.Client, location_id: UUID, booking_id: UUID, data: dict):
-    response=client.post('/rest/v1/rpc/skirenting_confirm_seasonal_rental',json={
+    function = 'skirenting_confirm_seasonal_rental_with_pack_choices' if data.get('standalone_line_keys') else 'skirenting_confirm_seasonal_rental'
+    response=client.post(f'/rest/v1/rpc/{function}',json={
         'p_location_id':str(location_id),'p_booking_id':str(booking_id),'p_data':data,
     })
     response.raise_for_status()

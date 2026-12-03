@@ -1,4 +1,4 @@
-import { Barcode, Plus, Search, Trash2 } from 'lucide-react';
+import { Barcode, Plus, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
@@ -16,7 +16,7 @@ function unavailableReason(item: RentalItem) {
   return item.is_rentable ? 'Non prenotabile' : 'Non noleggiabile';
 }
 
-export function RentalEquipmentSection({ token, locationId, locationName, selected, onAdd, onRemove, startsOn = '', endsOn = '' }: {
+export function RentalEquipmentSection({ token, locationId, locationName, selected, onAdd, onRemove, startsOn = '', endsOn = '', disabled = false }: {
   startsOn?: string;
   endsOn?: string;
   token: string;
@@ -25,6 +25,7 @@ export function RentalEquipmentSection({ token, locationId, locationName, select
   selected: RentalItem[];
   onAdd: (item: RentalItem) => void;
   onRemove: (id: string) => void;
+  disabled?: boolean;
 }) {
   const [inventory, setInventory] = useState<RentalInventory | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -105,6 +106,7 @@ export function RentalEquipmentSection({ token, locationId, locationName, select
 
   return (
     <RentalSection id="rental-equipment" title="Materiale" className="rental-equipment-panel">
+      <fieldset className="rental-equipment-controls" disabled={disabled}>
       <div className="rental-customer-body">
         <p className="rental-equipment-description">Materiale del magazzino di {locationName || 'questa sede'}. Leggi un codice oppure cerca manualmente un articolo.</p>
         {!locationId ? <p role="status">Seleziona una sede per cercare il materiale.</p>
@@ -145,15 +147,9 @@ export function RentalEquipmentSection({ token, locationId, locationName, select
           onAdd(item); setCode(''); setMessage(`Articolo ${item.code} aggiunto. Riparazione conclusa.`); codeInput.current?.focus();
         }} />}
         <h3 className="rental-equipment-selected-title">Articoli selezionati ({selected.reduce((total,item)=>total+(item.quantity||1),0)})</h3>
-        {selected.length === 0 ? <p className="rental-form-hint">Non hai ancora aggiunto materiale al noleggio.</p>
-          : <div className="rentals-table-scroll" role="region" aria-label="Articoli selezionati per il noleggio" tabIndex={0}>
-            <table className="rentals-table rental-equipment-table"><caption className="sr-only">Materiale scelto per la bozza del noleggio</caption>
-              <thead><tr><th scope="col">Codice</th><th scope="col">Categoria</th><th scope="col">Marca</th><th scope="col">Modello</th><th scope="col">Misura</th><th scope="col">Rimuovi</th></tr></thead>
-              <tbody>{selected.flatMap(item=>Array.from({length:item.quantity||1},(_,pair)=>({item,pair}))).map(({item,pair}) => <tr key={`${item.id}:${pair}`}><th scope="row" className="unit-code">{item.code}</th><td>{item.variant.category.name}</td><td>{item.variant.brand}</td><td>{item.variant.model}</td><td>{sizeLabel(item.variant)}</td><td><button className="icon-button" type="button" aria-label={`Rimuovi ${item.code}`} onClick={() => { onRemove(item.id); setError(''); setMessage(`Articolo ${item.code} rimosso.`); }}><Trash2 size={17} aria-hidden="true" /></button></td></tr>)}</tbody>
-            </table>
-          </div>}
         <p className="rental-form-hint rental-equipment-availability">Gli articoli già consegnati o prenotati nel periodo scelto sono esclusi. Senza un periodo completo viene verificata la disponibilità di oggi. La disponibilità viene ricontrollata alla conferma.</p>
       </div>
+      </fieldset>
     </RentalSection>
   );
 }

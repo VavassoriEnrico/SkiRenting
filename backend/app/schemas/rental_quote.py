@@ -1,11 +1,26 @@
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
-class RentalQuoteRequest(BaseModel):
+LineKey = Annotated[str, StringConstraints(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[1-9][0-9]{0,3})?$')]
+
+
+class PackSelection(BaseModel):
+    standalone_line_keys: list[LineKey] = Field(default_factory=list, max_length=10000)
+
+    @model_validator(mode='after')
+    def validate_pack_choices(self):
+        keys = self.standalone_line_keys
+        if len(set(keys)) != len(keys) or any(UUID(key.split(':')[0]) not in self.inventory_ids for key in keys):
+            raise ValueError('Le esclusioni dai pack devono riferirsi a righe selezionate e distinte.')
+        return self
+
+
+class RentalQuoteRequest(PackSelection):
     model_config = ConfigDict(extra='forbid')
     starts_on: date
     ends_on: date
@@ -46,6 +61,7 @@ class QuotePromotion(BaseModel):
 
 
 class RentalQuoteRead(BaseModel):
+    standalone_line_keys: list[str] = Field(default_factory=list)
     promotion: QuotePromotion | None = None
     starts_on: date
     ends_on: date

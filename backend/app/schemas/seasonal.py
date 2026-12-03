@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.schemas.rental_booking import BookingPayment, RentalBookingRead
-from app.schemas.rental_quote import QuoteItem, RentalQuoteRead
+from app.schemas.rental_quote import PackSelection, QuoteItem, RentalQuoteRead
 from app.schemas.rental_rate import Price, RateGroupRead
 
 
@@ -53,7 +53,7 @@ class SeasonalBundle(BaseModel):
     pole_id: UUID | None = None
 
 
-class SeasonalQuoteRequest(BaseModel):
+class SeasonalQuoteRequest(PackSelection):
     model_config = ConfigDict(extra='forbid')
     season_id: UUID
     starts_on: date

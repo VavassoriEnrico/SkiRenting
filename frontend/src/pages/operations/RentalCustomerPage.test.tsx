@@ -179,7 +179,21 @@ describe('Cliente del nuovo noleggio', () => {
     change('Rientro previsto *', '2026-12-10');
     expect(screen.queryByRole('alert')).toBeNull();
     change('Data di inizio *', '2026-12-11');
-    expect(screen.getByRole('alert')).toBeTruthy();
+    expect((screen.getByLabelText('Rientro previsto *') as HTMLInputElement).value).toBe('2026-12-11');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('defaults the daily return to the start and preserves an explicitly extended return', async () => {
+    await open();
+    const start = screen.getByLabelText('Data di inizio *') as HTMLInputElement;
+    const end = screen.getByLabelText('Rientro previsto *') as HTMLInputElement;
+    expect(start.value).not.toBe('');
+    expect(end.value).toBe(start.value);
+    change('Data di inizio *', '2026-12-10');
+    expect(end.value).toBe('2026-12-10');
+    change('Rientro previsto *', '2026-12-15');
+    change('Data di inizio *', '2026-12-11');
+    expect(end.value).toBe('2026-12-15');
   });
 });
 

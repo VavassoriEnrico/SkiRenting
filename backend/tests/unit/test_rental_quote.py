@@ -15,6 +15,55 @@ RATE = {'group_id': GROUP_ID, 'daily_price_1_day': 20, 'daily_price_2_days': 18,
         'daily_price_6_days': 12, 'daily_price_7_plus_days': 10}
 
 
+@pytest.mark.parametrize('excluded', ['main', 'boot'])
+def test_manual_pack_exclusion_prices_each_person_separately(excluded):
+    boot_id = '30000000-0000-0000-0000-000000000002'
+    boot = {**ITEM, 'id': boot_id, 'code': 'BOOT', 'group': {'id': boot_id, 'name': 'Scarponi'},
+            'variant': {**ITEM['variant'], 'category': {'code': 'ski_boots'}}}
+    data = RentalQuoteRequest(starts_on='2026-12-01', ends_on='2026-12-01',
+                             inventory_ids=[ITEM_ID, boot_id], standalone_line_keys=[ITEM_ID if excluded == 'main' else boot_id])
+    rates = [{**RATE, 'pack_price_1_day': 25}, {'group_id': boot_id, 'daily_price_1_day': 10}]
+    result = calculate_quote(data, [ITEM, boot], rates, None)
+    assert result.total == 30
+    assert all(line.price_mode == 'single' and line.pack_main_id is None for line in result.items)
+    assert result.standalone_line_keys == data.standalone_line_keys
+    restored = calculate_quote(data.model_copy(update={'standalone_line_keys': []}), [ITEM, boot], rates, None)
+    assert restored.total == 25
+
+
+def test_pack_exclusions_cannot_disable_complimentary_poles():
+    pole_id = '30000000-0000-0000-0000-000000000001'
+    pole = {**ITEM, 'id': pole_id, 'code': '1', 'is_generic': True,
+            'variant': {**ITEM['variant'], 'category': {'code': 'poles'}}}
+    data = RentalQuoteRequest(starts_on='2026-12-01', ends_on='2026-12-01',
+                             inventory_ids=[ITEM_ID, pole_id], pole_quantity=2, standalone_line_keys=[f'{pole_id}:1'])
+    result = calculate_quote(data, [ITEM, pole], [{**RATE, 'daily_price_1_day': 5}], None)
+    assert [line.price_mode for line in result.items] == ['single', 'included', 'single']
+    assert [line.amount for line in result.items] == [5, 0, 5]
+    assert all(line.pack_main_id is None for line in result.items)
+
+
+@pytest.mark.parametrize('exclude_main', [False, True])
+def test_ski_or_boot_excluded_from_pack_still_includes_poles(exclude_main):
+    boot_id = '30000000-0000-0000-0000-000000000002'
+    pole_id = '40000000-0000-0000-0000-000000000002'
+    boot = {**ITEM, 'id': boot_id, 'code': 'BOOT', 'group': {'id': boot_id, 'name': 'Scarponi'},
+            'variant': {**ITEM['variant'], 'category': {'code': 'ski_boots'}}}
+    pole = {**ITEM, 'id': pole_id, 'code': '1', 'is_generic': True,
+            'variant': {**ITEM['variant'], 'category': {'code': 'poles'}}}
+    rates = [{**RATE, 'pack_price_1_day': 25}, {'group_id': boot_id, 'daily_price_1_day': 10}]
+    data = RentalQuoteRequest(starts_on='2026-12-01', ends_on='2026-12-01',
+                             inventory_ids=[ITEM_ID, boot_id, pole_id], standalone_line_keys=[ITEM_ID if exclude_main else boot_id])
+    result = calculate_quote(data, [ITEM, boot, pole], rates, None)
+    assert result.total == 30
+    assert [line.price_mode for line in result.items] == ['single', 'single', 'included']
+    assert all(line.pack_main_id is None for line in result.items)
+    packed = calculate_quote(data.model_copy(update={'standalone_line_keys': []}), [ITEM, boot, pole], rates, None)
+    assert packed.total == 25
+    assert [line.price_mode for line in packed.items] == ['pack', 'included', 'included']
+    assert packed.items[-1].pack_main_id is None
+
+
 @pytest.mark.parametrize('end,days,price,total', [
     ('2026-12-01', 1, '20', '20'), ('2026-12-02', 2, '18', '36'),
     ('2026-12-03', 3, '16', '48'), ('2026-12-07', 7, '10', '70'),
@@ -128,7 +177,7 @@ def test_generic_poles_are_free_with_skis_and_use_their_rate_alone(with_skis):
     line=next(line for line in result.items if line.code=='1')
     assert line.amount==Decimal('0' if with_skis else '9')
     assert result.total==Decimal('48' if with_skis else '9')
-    assert line.pack_main_id==(UUID(ITEM_ID) if with_skis else None)
+    assert line.pack_main_id is None
     assert result.missing_rate_codes==[]
 
 

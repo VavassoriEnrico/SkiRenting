@@ -42,9 +42,9 @@ def enrich(headers: list[dict], items: list[dict], payments: list[dict], details
                                   'model_snapshot': item.get('model_snapshot') or ''} for item in booking_items], payments=[])
             result.append(row)
             continue
-        has_pack = any(item.get('seasonal_pricing') == 'pack' or item.get('seasonal_pack_main_id') for item in booking_items)
+        has_pack = any(item.get('seasonal_pricing') == 'pack' for item in booking_items)
         has_single = any(item.get('seasonal_pricing') not in ('pack', 'included')
-                         and not item.get('seasonal_pack_main_id') for item in booking_items)
+                         for item in booking_items)
         booking_payments = by_payment[header['id']]
         subtotal = sum((Decimal(str(item['amount'])) for item in booking_items), Decimal('0'))
         paid = sum((Decimal(str(payment['amount'])) for payment in booking_payments), Decimal('0'))

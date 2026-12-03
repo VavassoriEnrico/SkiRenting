@@ -48,10 +48,13 @@ function scan(code: string) {
 describe('Materiale del noleggio', () => {
   it('adds a scanned exact code, rejects duplicates, removes and allows adding it again', async () => {
     await open();
-    expect(mocks.get).toHaveBeenCalledWith('/locations/site-a/rental-inventory?available_only=true', 'token', expect.any(AbortSignal));
+    const start=(screen.getByLabelText('Data di inizio *') as HTMLInputElement).value;
+    expect(mocks.get).toHaveBeenCalledWith(`/locations/site-a/rental-inventory?available_only=true&starts_on=${start}&ends_on=${start}`, 'token', expect.any(AbortSignal));
     scan(' +001 ');
     expect(screen.getByText('Articoli selezionati (1)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Rimuovi +001' })).toBeTruthy();
+    expect(screen.queryByRole('region', {name:'Articoli selezionati per il noleggio'})).toBeNull();
+    expect(screen.getAllByRole('table')).toHaveLength(1);
     expect((screen.getByLabelText('Codice materiale') as HTMLInputElement).value).toBe('');
     expect(document.activeElement).toBe(screen.getByLabelText('Codice materiale'));
     scan('+001');
@@ -110,7 +113,7 @@ describe('Materiale del noleggio', () => {
   it('retains selected items when rental dates change', async () => {
     await open(); scan('+001');
     fireEvent.change(screen.getByLabelText('Data di inizio *'), { target: { value: '2026-12-01' } });
-    const region = screen.getByRole('region', { name: 'Materiale' });
+    const region = screen.getByRole('region', { name: 'Prezzi del noleggio' });
     expect(within(region).getByRole('button', { name: 'Rimuovi +001' })).toBeTruthy();
   });
 
@@ -206,7 +209,7 @@ it('adds a separate code 1 row for every pair and removes one row at a time', as
   mocks.get.mockImplementation((path:string)=>Promise.resolve(path==='/customers'||path==='/hotels'?[]:{...inventory,items:[...inventory.items,poles]}));
   await open();
   scan('1');scan('1');scan('1');
-  const selected=screen.getByRole('region',{name:'Articoli selezionati per il noleggio'});
+  const selected=screen.getByRole('region',{name:'Prezzi del noleggio'});
   expect(within(selected).getAllByRole('rowheader',{name:'1'})).toHaveLength(3);
   expect(screen.queryByText('3 paia')).toBeNull();
   fireEvent.click(within(selected).getAllByRole('button',{name:'Rimuovi 1'})[1]);

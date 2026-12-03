@@ -51,8 +51,17 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [registered, setRegistered] = useState(false);
-  const [period, setPeriod] = useState<RentalPeriod>(() => ({ starts_on: defaultRentalStartDate(), ends_on: '', hotel: '' }));
+  const [period, setPeriod] = useState<RentalPeriod>(() => {
+    const startsOn = defaultRentalStartDate();
+    return { starts_on: startsOn, ends_on: seasonal ? '' : startsOn, hotel: '' };
+  });
   const [equipment, setEquipment] = useState<RentalItem[]>([]);
+  const [packExclusions,setPackExclusions] = useState<string[]>([]);
+  const validLineKeys = new Set(equipment.flatMap(item => item.is_generic ? Array.from({length: item.quantity || 1}, (_,index) => `${item.id}:${index+1}`) : [item.id]));
+  const standaloneLineKeys = packExclusions.filter(key => validLineKeys.has(key));
+  function removeEquipment(id: string) {
+    setEquipment(current => current.flatMap(item => item.id !== id ? [item] : item.is_generic && (item.quantity || 1) > 1 ? [{...item, quantity:(item.quantity || 1)-1}] : []));
+  }
   const [season,setSeason]=useState<RentalSeason|null>(null);
   const [seasonError,setSeasonError]=useState('');
   const [quote, setQuote] = useState<RentalQuote | null>(null);
@@ -75,6 +84,7 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
   const quoteMatches = !!(selected && quote && quote.starts_on === period.starts_on && quote.ends_on === period.ends_on
     && (quote.hotel?.id || '') === period.hotel && quote.items.length === equipment.reduce((count,item)=>count+(item.quantity||1),0)
     && equipment.every((item) => quote.items.some((line) => line.inventory_id === item.id))
+    && JSON.stringify(quote.standalone_line_keys || []) === JSON.stringify(standaloneLineKeys)
     && (!seasonal || (quote as SeasonalQuote).season?.id===season?.id));
   const currentTotal = quoteMatches ? quote!.total : null;
   const paymentState = paymentSummary(payment, currentTotal);
@@ -102,6 +112,13 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
       .catch(cause=>{if(!controller.signal.aborted)setSeasonError(cause instanceof Error?cause.message:'Impossibile caricare la stagione.');});
     return()=>controller.abort();
   },[token,seasonal]);
+  useEffect(() => {
+    setPackExclusions(current => {
+      const valid = new Set(equipment.flatMap(item => item.is_generic ? Array.from({length: item.quantity || 1}, (_,index) => `${item.id}:${index+1}`) : [item.id]));
+      const next = current.filter(key => valid.has(key));
+      return next.length === current.length ? current : next;
+    });
+  }, [equipment]);
   useEffect(() => () => saveRequest.current?.abort(), []);
   useEffect(() => () => confirmRequest.current?.abort(), []);
   useEffect(() => { if (isNew) firstNameInput.current?.focus(); }, [isNew]);
@@ -179,6 +196,7 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
       const booking = await apiPost<SavedBooking>(`/locations/${locationId}/${seasonal?'seasonal-bookings':'rental-bookings'}`, token, {
         booking_id: bookingId, customer_id: selected.id, starts_on: period.starts_on,
         ...(seasonal?{season_id:season?.id,expected_return_date:period.ends_on}:{ends_on:period.ends_on,hotel_id:period.hotel||null}), inventory_ids: equipment.map((item) => item.id), ...(equipment.some(item=>item.is_generic)?{pole_quantity:equipment.find(item=>item.is_generic)?.quantity||1}:{}), expected_total: currentTotal,
+        ...(standaloneLineKeys.length ? {standalone_line_keys:standaloneLineKeys} : {}),
         notes: bookingNotes.trim() || null,
         payment: paymentState.amountCents! > 0 ? {
           amount: (paymentState.amountCents! / 100).toFixed(2), payment_method: paymentState.method,
@@ -265,8 +283,8 @@ function RentalCustomerForm({ token, locationId, locationName, onNew, seasonal, 
       </CustomerNotes>}
       </fieldset>
       {sale?<SaleCheckout token={token} locationId={locationId} locationName={locationName} customer={selected} phoneComplete={phoneComplete} customerSaving={saving} onBusyChange={setConfirming} onPendingChange={setSalePending} onConfirmed={setSavedSale} beforeConfirm={async()=>{const controller=new AbortController();saveRequest.current=controller;await updateContacts(controller);}}/>:<>
-      <RentalEquipmentSection startsOn={period.starts_on} endsOn={period.ends_on} token={token} locationId={locationId} locationName={locationName} selected={equipment} onAdd={(item) => setEquipment((current) => current.some((entry) => entry.id === item.id) ? (item.is_generic?current.map(entry=>entry.id===item.id?{...entry,quantity:(entry.quantity||1)+1}:entry):current) : [...current, item])} onRemove={(id) => setEquipment((current) => current.flatMap(item=>item.id!==id?[item]:item.is_generic&&(item.quantity||1)>1?[{...item,quantity:(item.quantity||1)-1}]:[]))} />
-      <>{seasonal?<SeasonalRecapSection token={token} locationId={locationId} season={season} customer={selected} period={period} equipment={equipment} onQuoteChange={receiveSeasonalQuote}/>:<RentalRecapSection token={token} locationId={locationId} customer={selected} period={period} equipment={equipment} onQuoteChange={setQuote} bookingNotes={bookingNotes}/>}</>
+      <RentalEquipmentSection disabled={confirming} startsOn={period.starts_on} endsOn={period.ends_on} token={token} locationId={locationId} locationName={locationName} selected={equipment} onAdd={(item) => setEquipment((current) => current.some((entry) => entry.id === item.id) ? (item.is_generic?current.map(entry=>entry.id===item.id?{...entry,quantity:(entry.quantity||1)+1}:entry):current) : [...current, item])} onRemove={removeEquipment} />
+      <>{seasonal?<SeasonalRecapSection onRemove={removeEquipment} standaloneLineKeys={standaloneLineKeys} onPackChange={setPackExclusions} disabled={confirming} token={token} locationId={locationId} season={season} customer={selected} period={period} equipment={equipment} onQuoteChange={receiveSeasonalQuote}/>:<RentalRecapSection onRemove={removeEquipment} standaloneLineKeys={standaloneLineKeys} onPackChange={setPackExclusions} disabled={confirming} token={token} locationId={locationId} customer={selected} period={period} equipment={equipment} onQuoteChange={setQuote} bookingNotes={bookingNotes}/>}</>
       <RentalPaymentSection total={currentTotal} value={payment} onChange={setPayment} />
       <div className="rental-booking-confirm">
         {confirmError && <p className="auth-error" role="alert">{confirmError}</p>}
